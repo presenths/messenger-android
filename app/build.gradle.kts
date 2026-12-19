@@ -49,7 +49,7 @@ android {
         implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
         // Firebase
-        implementation(platform(libs.firebase.bom))
+        implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
         implementation("com.google.firebase:firebase-auth-ktx:23.1.0")
         implementation("com.google.firebase:firebase-firestore-ktx:25.1.0")
 
