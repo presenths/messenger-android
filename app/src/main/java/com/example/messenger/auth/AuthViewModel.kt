@@ -2,24 +2,26 @@ package com.example.messenger.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.messenger.data.FirestoreRepository
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+data class AuthUiState(
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val isAuthenticated: Boolean = false
+)
+
 class AuthViewModel(
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val repo: FirestoreRepository = FirestoreRepository()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AuthUiState())
+    private val _uiState = MutableStateFlow(AuthUiState(isAuthenticated = auth.currentUser != null))
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
-
-    init {
-        _uiState.value = _uiState.value.copy(
-            isAuthenticated = auth.currentUser != null
-        )
-    }
 
     fun login(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
@@ -29,17 +31,9 @@ class AuthViewModel(
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             auth.signInWithEmailAndPassword(email.trim(), password)
-                .addOnSuccessListener {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        isAuthenticated = true
-                    )
-                }
+                .addOnSuccessListener { _uiState.value = _uiState.value.copy(isLoading = false, isAuthenticated = true) }
                 .addOnFailureListener { e ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = e.message ?: "Ошибка входа"
-                    )
+                    _uiState.value = _uiState.value.copy(isLoading = false, error = e.message ?: "Ошибка входа")
                 }
         }
     }
@@ -56,24 +50,15 @@ class AuthViewModel(
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             auth.createUserWithEmailAndPassword(email.trim(), password)
-                .addOnSuccessListener {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        isAuthenticated = true
-                    )
+                .addOnSuccessListener { result ->
+                    val uid = result.user?.uid ?: ""
+                    repo.saveUser(uid, name.trim(), email.trim()) { }
+                    _uiState.value = _uiState.value.copy(isLoading = false, isAuthenticated = true)
                 }
                 .addOnFailureListener { e ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = e.message ?: "Ошибка регистрации"
-                    )
+                    _uiState.value = _uiState.value.copy(isLoading = false, error = e.message ?: "Ошибка регистрации")
                 }
         }
-    }
-
-    fun signOut() {
-        auth.signOut()
-        _uiState.value = AuthUiState(isAuthenticated = false)
     }
 
     fun clearError() {
