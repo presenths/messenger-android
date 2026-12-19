@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "141361639632",
+    "project_id": "messenger-android-46816",
+    "storage_bucket": "messenger-android-46816.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:141361639632:android:72dc33e168d6ba5b5beed5",
+        "android_client_info": {
+          "package_name": "com.example.messenger"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmwFjbwHkOfgHltvCU6xceD1N-ngh0_zc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
