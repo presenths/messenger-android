@@ -23,6 +23,9 @@ class AuthViewModel(
     private val _uiState = MutableStateFlow(AuthUiState(isAuthenticated = auth.currentUser != null))
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
+    private val _successMessage = MutableStateFlow<String?>(null)
+    val successMessage: StateFlow<String?> = _successMessage.asStateFlow()
+
     fun login(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
             _uiState.value = _uiState.value.copy(error = "Заполните все поля")
@@ -31,7 +34,10 @@ class AuthViewModel(
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             auth.signInWithEmailAndPassword(email.trim(), password)
-                .addOnSuccessListener { _uiState.value = _uiState.value.copy(isLoading = false, isAuthenticated = true) }
+                .addOnSuccessListener {
+                    _uiState.value = _uiState.value.copy(isLoading = false, isAuthenticated = true)
+                    _successMessage.value = "Вы успешно вошли!"
+                }
                 .addOnFailureListener { e ->
                     _uiState.value = _uiState.value.copy(isLoading = false, error = e.message ?: "Ошибка входа")
                 }
@@ -54,11 +60,16 @@ class AuthViewModel(
                     val uid = result.user?.uid ?: ""
                     repo.saveUser(uid, name.trim(), email.trim()) { }
                     _uiState.value = _uiState.value.copy(isLoading = false, isAuthenticated = true)
+                    _successMessage.value = "Регистрация успешна! Добро пожаловать."
                 }
                 .addOnFailureListener { e ->
                     _uiState.value = _uiState.value.copy(isLoading = false, error = e.message ?: "Ошибка регистрации")
                 }
         }
+    }
+
+    fun clearSuccessMessage() {
+        _successMessage.value = null
     }
 
     fun clearError() {

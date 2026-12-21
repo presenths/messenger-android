@@ -1,15 +1,27 @@
 package com.example.messenger.chat
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.messenger.data.ChatPreview
-import com.example.messenger.data.Message
-import com.example.messenger.data.User
+import com.example.messenger.ui.Avatar
 import com.example.messenger.ui.ChatBackground
+import com.example.messenger.ui.Strings
+import com.example.messenger.ui.theme.AppColors
 import com.example.messenger.ui.theme.ThemeMode
 import com.google.firebase.auth.FirebaseAuth
 
@@ -17,21 +29,49 @@ import com.google.firebase.auth.FirebaseAuth
 fun ChatRoot(
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    accent: Color,
+    onAccentChange: (Color) -> Unit,
+    notificationsEnabled: Boolean,
+    onNotificationsChange: (Boolean) -> Unit,
+    vibrationEnabled: Boolean,
+    onVibrationChange: (Boolean) -> Unit,
+    soundEnabled: Boolean,
+    onSoundChange: (Boolean) -> Unit,
+    fontSize: Int,
+    onFontSizeChange: (Int) -> Unit,
+    language: String,
+    onLanguageChange: (String) -> Unit,
+    energySaving: Boolean,
+    onEnergySavingChange: (Boolean) -> Unit,
+    onResetSettings: () -> Unit,
     onSignOut: () -> Unit
 ) {
-    val vm: ChatViewModel = viewModel()
+    val myUid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+    // Ключевое: ключ по uid — у каждого аккаунта свой ChatViewModel
+    val vm: ChatViewModel = viewModel(key = "chat_$myUid")
+
     val chats by vm.chats.collectAsState()
     val users by vm.users.collectAsState()
     val messages by vm.messages.collectAsState()
+    val stories by vm.stories.collectAsState()
+    val contacts by vm.contacts.collectAsState()
+    val totalMessages by vm.totalMessages.collectAsState()
+    val totalStories by vm.totalStories.collectAsState()
     val context = LocalContext.current
 
+    var selectedTab by remember { mutableStateOf(0) }
+    var showArchive by remember { mutableStateOf(false) }
     var selectedChat by remember { mutableStateOf<ChatPreview?>(null) }
     var showNewChat by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
     var showGroupInfo by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
 
-    val myUid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     val myUser = users.firstOrNull { it.uid == myUid }
+
+    LaunchedEffect(energySaving) {
+        vm.setEnergySaving(energySaving)
+    }
 
     DisposableEffect(Unit) {
         val observer = object : DefaultLifecycleObserver {
@@ -44,11 +84,21 @@ fun ChatRoot(
 
     ChatBackground {
         when {
+            showSettings -> SettingsScreen(
+                notificationsEnabled = notificationsEnabled,
+                onNotificationsChange = onNotificationsChange,
+                vibrationEnabled = vibrationEnabled,
+                onVibrationChange = onVibrationChange,
+                soundEnabled = soundEnabled,
+                onSoundChange = onSoundChange,
+                onClearCache = { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } },
+                onResetSettings = onResetSettings,
+                onBack = { showSettings = false }
+            )
             showProfile -> ProfileScreen(
                 user = myUser,
-                themeMode = themeMode,
-                onThemeChange = onThemeChange,
                 onSave = { name, bio, avatar, cb -> vm.updateProfile(name, bio, avatar, cb) },
+                onOpenSettings = { showSettings = true },
                 onBack = { showProfile = false },
                 onSignOut = onSignOut
             )
@@ -102,19 +152,141 @@ fun ChatRoot(
                 },
                 onBack = { showNewChat = false }
             )
-            else -> ChatsListScreen(
-                chats = chats,
-                myName = myUser?.name ?: "",
-                myAvatarBase64 = myUser?.avatarBase64 ?: "",
-                myUid = myUid,
-                onChatClick = { chat -> vm.openChat(chat); selectedChat = chat },
-                onNewChat = { showNewChat = true },
-                onProfile = { showProfile = true },
-                onTogglePin = { vm.togglePinChat(it) },
-                onToggleMute = { vm.toggleMuteChat(it) },
-                onClearChat = { vm.clearChat(it) },
-                onHideChat = { vm.hideChat(it) }
-            )
+            else -> {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    bottomBar = {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 8.dp
+                        ) {
+                            NavigationBarItem(
+                                selected = selectedTab == 0,
+                                onClick = { selectedTab = 0; showArchive = false },
+                                icon = { Icon(Icons.Default.Chat, "Чаты") },
+                                label = { Text(Strings.get("chats")) },
+                                colors = navColors()
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == 1,
+                                onClick = { selectedTab = 1 },
+                                icon = { Icon(Icons.Default.Contacts, "Контакты") },
+                                label = { Text(Strings.get("contacts")) },
+                                colors = navColors()
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == 2,
+                                onClick = { selectedTab = 2 },
+                                icon = { Icon(Icons.Default.Call, "Звонки") },
+                                label = { Text(Strings.get("calls")) },
+                                colors = navColors()
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == 3,
+                                onClick = { selectedTab = 3 },
+                                icon = {
+                                    Avatar(
+                                        name = myUser?.name ?: "?",
+                                        id = myUid,
+                                        avatarBase64 = myUser?.avatarBase64 ?: "",
+                                        size = 24.dp
+                                    )
+                                },
+                                label = { Text(Strings.get("profile")) },
+                                colors = navColors()
+                            )
+                        }
+                    }
+                ) { padding ->
+                    Box(Modifier.padding(padding).fillMaxSize()) {
+                        when (selectedTab) {
+                            0 -> {
+                                if (showArchive) {
+                                    ArchiveScreen(
+                                        chats = chats.filter { it.isArchivedByMe },
+                                        onChatClick = { chat -> vm.openChat(chat); selectedChat = chat },
+                                        onUnarchive = { vm.toggleArchiveChat(it) },
+                                        onBack = { showArchive = false }
+                                    )
+                                } else {
+                                    ChatsListScreen(
+                                        chats = chats,
+                                        stories = stories,
+                                        myName = myUser?.name ?: "",
+                                        myAvatarBase64 = myUser?.avatarBase64 ?: "",
+                                        myUid = myUid,
+                                        onChatClick = { chat -> vm.openChat(chat); selectedChat = chat },
+                                        onNewChat = { showNewChat = true },
+                                        onProfile = { showProfile = true },
+                                        onTogglePin = { vm.togglePinChat(it) },
+                                        onToggleMute = { vm.toggleMuteChat(it) },
+                                        onClearChat = { vm.clearChat(it) },
+                                        onHideChat = { vm.hideChat(it) },
+                                        onToggleArchive = { vm.toggleArchiveChat(it) },
+                                        onAddStory = { uri, caption, cb -> vm.addStory(context, uri, caption, cb) },
+                                        onDeleteStory = { id -> vm.deleteStory(id) },
+                                        onOpenArchive = { showArchive = true },
+                                        archivedCount = chats.count { it.isArchivedByMe }
+                                    )
+                                }
+                            }
+                            1 -> ContactsScreen(
+                                users = users.filter { it.uid != myUid },
+                                contacts = contacts,
+                                myUid = myUid,
+                                onOpenChat = { user ->
+                                    if (user.uid != myUid) {
+                                        vm.ensureChatAndOpen(user) { preview ->
+                                            selectedChat = preview
+                                        }
+                                    }
+                                },
+                                onCall = { user ->
+                                    if (user.uid != myUid) vm.callUser(user)
+                                },
+                                onAddContact = { user -> vm.addContact(user) },
+                                onRemoveContact = { uid -> vm.removeContact(uid) }
+                            )
+                            2 -> CallsScreen()
+                            3 -> ProfileTabScreen(
+                                user = myUser,
+                                chats = chats,
+                                messagesCount = totalMessages,
+                                storiesCount = totalStories,
+                                themeMode = themeMode,
+                                onThemeChange = onThemeChange,
+                                accent = accent,
+                                onAccentChange = onAccentChange,
+                                fontSize = fontSize,
+                                onFontSizeChange = onFontSizeChange,
+                                notificationsEnabled = notificationsEnabled,
+                                onNotificationsChange = onNotificationsChange,
+                                vibrationEnabled = vibrationEnabled,
+                                onVibrationChange = onVibrationChange,
+                                soundEnabled = soundEnabled,
+                                onSoundChange = onSoundChange,
+                                language = language,
+                                onLanguageChange = onLanguageChange,
+                                energySaving = energySaving,
+                                onEnergySavingChange = onEnergySavingChange,
+                                onClearCache = { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } },
+                                onResetSettings = onResetSettings,
+                                onOpenSettings = { showSettings = true },
+                                onSignOut = onSignOut
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun navColors() = NavigationBarItemDefaults.colors(
+    selectedIconColor = AppColors.Accent,
+    selectedTextColor = AppColors.Accent,
+    indicatorColor = AppColors.Accent.copy(alpha = 0.15f),
+    unselectedIconColor = AppColors.TextSecondaryDark,
+    unselectedTextColor = AppColors.TextSecondaryDark
+)

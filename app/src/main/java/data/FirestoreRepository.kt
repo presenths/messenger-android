@@ -21,7 +21,8 @@ class FirestoreRepository(
             "email" to email,
             "bio" to "",
             "avatarBase64" to "",
-            "lastSeen" to System.currentTimeMillis()
+            "lastSeen" to System.currentTimeMillis(),
+            "createdAt" to System.currentTimeMillis()
         )
         firestore.collection("users").document(uid).set(data, SetOptions.merge())
             .addOnSuccessListener { onDone(true) }
@@ -29,10 +30,7 @@ class FirestoreRepository(
     }
 
     fun updateProfile(uid: String, name: String, bio: String, avatarBase64: String, onDone: (Boolean) -> Unit) {
-        val updates = mutableMapOf<String, Any>(
-            "name" to name,
-            "bio" to bio
-        )
+        val updates = mutableMapOf<String, Any>("name" to name, "bio" to bio)
         if (avatarBase64.isNotBlank()) updates["avatarBase64"] = avatarBase64
         firestore.collection("users").document(uid).update(updates)
             .addOnSuccessListener { onDone(true) }
@@ -57,7 +55,8 @@ class FirestoreRepository(
                             email = doc.getString("email") ?: "",
                             bio = doc.getString("bio") ?: "",
                             avatarBase64 = doc.getString("avatarBase64") ?: "",
-                            lastSeen = doc.getLong("lastSeen") ?: 0L
+                            lastSeen = doc.getLong("lastSeen") ?: 0L,
+                            createdAt = doc.getLong("createdAt") ?: 0L
                         )
                     }
                     trySend(users)
@@ -68,7 +67,9 @@ class FirestoreRepository(
 
     fun createGroup(name: String, memberUids: List<String>, onDone: (String) -> Unit) {
         val myUid = auth.currentUser?.uid ?: return
-        val participants = (memberUids + myUid).distinct()
+        val cleanMembers = memberUids.filter { it.isNotBlank() && it != myUid }.distinct()
+        if (cleanMembers.isEmpty()) { onDone(""); return }
+        val participants = (cleanMembers + myUid).distinct()
         val now = System.currentTimeMillis()
         val doc = firestore.collection("chats").document()
         val unread = participants.associateWith { 0L }
@@ -88,21 +89,24 @@ class FirestoreRepository(
     }
 
     fun addMembersToGroup(chatId: String, newUids: List<String>) {
-        if (newUids.isEmpty()) return
+        val myUid = auth.currentUser?.uid ?: return
+        val clean = newUids.filter { it.isNotBlank() && it != myUid }.distinct()
+        if (clean.isEmpty()) return
         val docRef = firestore.collection("chats").document(chatId)
         docRef.get().addOnSuccessListener { snap ->
             if (!snap.exists()) return@addOnSuccessListener
             val unread = (snap.get("unread") as? Map<*, *>) ?: emptyMap<String, Any>()
             val newUnread = mutableMapOf<String, Any>()
             unread.forEach { (k, v) -> if (k is String) newUnread[k] = v ?: 0L }
-            newUids.forEach { newUnread[it] = 0L }
-
-            val updates = mapOf(
-                "participants" to FieldValue.arrayUnion(*newUids.toTypedArray()),
-                "unread" to newUnread,
-                "hiddenFor" to FieldValue.arrayRemove(*newUids.toTypedArray())
+            clean.forEach { newUnread[it] = 0L }
+            docRef.set(
+                mapOf(
+                    "participants" to FieldValue.arrayUnion(*clean.toTypedArray()),
+                    "unread" to newUnread,
+                    "hiddenFor" to FieldValue.arrayRemove(*clean.toTypedArray())
+                ),
+                SetOptions.merge()
             )
-            docRef.set(updates, SetOptions.merge())
         }
     }
 
@@ -118,16 +122,17 @@ class FirestoreRepository(
 
     fun setChatPinnedForMe(chatId: String, uid: String, pinned: Boolean) {
         val value = if (pinned) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
-        firestore.collection("chats").document(chatId)
-            .update("pinnedBy", value)
-            .addOnFailureListener { }
+        firestore.collection("chats").document(chatId).update("pinnedBy", value).addOnFailureListener { }
     }
 
     fun setChatMutedForMe(chatId: String, uid: String, muted: Boolean) {
         val value = if (muted) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
-        firestore.collection("chats").document(chatId)
-            .update("mutedBy", value)
-            .addOnFailureListener { }
+        firestore.collection("chats").document(chatId).update("mutedBy", value).addOnFailureListener { }
+    }
+
+    fun setChatArchivedForMe(chatId: String, uid: String, archived: Boolean) {
+        val value = if (archived) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
+        firestore.collection("chats").document(chatId).update("archivedBy", value).addOnFailureListener { }
     }
 
     fun clearChatForMe(chatId: String, uid: String, onDone: () -> Unit = {}) {
@@ -140,6 +145,41 @@ class FirestoreRepository(
         firestore.collection("chats").document(chatId)
             .update("hiddenFor", FieldValue.arrayUnion(uid))
             .addOnFailureListener { }
+    }
+
+    fun ensurePrivateChat(myUid: String, otherUid: String, onDone: (String) -> Unit) {
+        if (myUid.isBlank() || otherUid.isBlank() || myUid == otherUid) {
+            onDone("")
+            return
+        }
+        val chatId = chatIdFor(myUid, otherUid)
+        if (chatId.isBlank()) { onDone(""); return }
+        val docRef = firestore.collection("chats").document(chatId)
+        docRef.get().addOnSuccessListener { snap ->
+            val participants = (snap.get("participants") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+            val updatedParticipants = (participants + listOf(myUid, otherUid)).distinct()
+            val unread = (snap.get("unread") as? Map<*, *>) ?: emptyMap<String, Any>()
+            val newUnread = mutableMapOf<String, Any>()
+            unread.forEach { (k, v) -> if (k is String) newUnread[k] = v ?: 0L }
+            newUnread.putIfAbsent(myUid, 0L)
+            newUnread.putIfAbsent(otherUid, 0L)
+
+            val data = mutableMapOf<String, Any>(
+                "type" to (snap.getString("type") ?: "private"),
+                "participants" to updatedParticipants,
+                "unread" to newUnread,
+                "hiddenFor" to FieldValue.arrayRemove(myUid, otherUid)
+            )
+            if (!snap.exists()) {
+                data["lastMessage"] = ""
+                data["lastTimestamp"] = System.currentTimeMillis()
+                data["lastSenderId"] = ""
+                data["admins"] = listOf(myUid)
+            }
+            docRef.set(data, SetOptions.merge())
+                .addOnSuccessListener { onDone(chatId) }
+                .addOnFailureListener { onDone(chatId) }
+        }.addOnFailureListener { onDone(chatId) }
     }
 
     fun sendMessage(
@@ -158,6 +198,11 @@ class FirestoreRepository(
         onDone: (Boolean) -> Unit
     ) {
         val uid = auth.currentUser?.uid ?: return
+        val distinctParticipants = participants.filter { it.isNotBlank() }.distinct()
+        if (distinctParticipants.size < 2) {
+            onDone(false)
+            return
+        }
         val now = System.currentTimeMillis()
         val msg = mutableMapOf<String, Any>(
             "senderId" to uid,
@@ -175,11 +220,7 @@ class FirestoreRepository(
             msg["audioDurationMs"] = audioDurationMs
         }
         if (location != null) {
-            msg["location"] = mapOf(
-                "lat" to location.lat,
-                "lng" to location.lng,
-                "label" to location.label
-            )
+            msg["location"] = mapOf("lat" to location.lat, "lng" to location.lng, "label" to location.label)
         }
         if (forwardedFrom.isNotBlank()) msg["forwardedFrom"] = forwardedFrom
         if (replyToText.isNotBlank()) {
@@ -194,7 +235,7 @@ class FirestoreRepository(
             val snapshot = transaction.get(chatDoc)
             val currentUnread = (snapshot.get("unread") as? Map<*, *>) ?: emptyMap<String, Any>()
             val unreadMap = mutableMapOf<String, Any>()
-            participants.forEach { p ->
+            distinctParticipants.forEach { p ->
                 if (p == uid) {
                     unreadMap[p] = 0L
                 } else {
@@ -202,7 +243,6 @@ class FirestoreRepository(
                     unreadMap[p] = prev + 1L
                 }
             }
-
             val lastMsg = when {
                 imageBase64.isNotBlank() && text.isBlank() -> "📷 Фото"
                 audioBase64.isNotBlank() -> "🎤 Голосовое сообщение"
@@ -211,19 +251,19 @@ class FirestoreRepository(
                 else -> text
             }
             val chatData = mutableMapOf<String, Any>(
-                "participants" to participants,
+                "participants" to distinctParticipants,
                 "lastMessage" to lastMsg,
                 "lastTimestamp" to now,
                 "lastSenderId" to uid,
                 "lastSenderName" to senderName,
                 "unread" to unreadMap,
-                "hiddenFor" to FieldValue.arrayRemove(*participants.toTypedArray())
+                "hiddenFor" to FieldValue.arrayRemove(*distinctParticipants.toTypedArray()),
+                "archivedBy" to FieldValue.arrayRemove(uid)
             )
             if (!snapshot.exists()) {
                 chatData["type"] = "private"
                 chatData["admins"] = listOf(uid)
             }
-
             transaction.set(chatDoc, chatData, SetOptions.merge())
             transaction.set(chatDoc.collection("messages").document(), msg)
         }.addOnSuccessListener { onDone(true) }
@@ -236,7 +276,6 @@ class FirestoreRepository(
             .update("text", newText, "edited", true)
             .addOnSuccessListener { onDone(true) }
             .addOnFailureListener { onDone(false) }
-
         firestore.collection("chats").document(chatId)
             .update("lastMessage", newText)
             .addOnFailureListener { }
@@ -258,8 +297,7 @@ class FirestoreRepository(
 
     fun toggleReaction(chatId: String, msgId: String, emoji: String, onDone: () -> Unit = {}) {
         val uid = auth.currentUser?.uid ?: return
-        val ref = firestore.collection("chats").document(chatId)
-            .collection("messages").document(msgId)
+        val ref = firestore.collection("chats").document(chatId).collection("messages").document(msgId)
         ref.get().addOnSuccessListener { doc ->
             if (!doc.exists()) return@addOnSuccessListener
             val current = (doc.get("reactions") as? Map<*, *>) ?: emptyMap<String, Any>()
@@ -290,21 +328,15 @@ class FirestoreRepository(
     }
 
     fun setTyping(chatId: String, uid: String, typing: Boolean) {
-        firestore.collection("chats").document(chatId)
-            .update("typing.$uid", typing)
-            .addOnFailureListener { }
+        firestore.collection("chats").document(chatId).update("typing.$uid", typing).addOnFailureListener { }
     }
 
     fun setRecording(chatId: String, uid: String, recording: Boolean) {
-        firestore.collection("chats").document(chatId)
-            .update("recording.$uid", recording)
-            .addOnFailureListener { }
+        firestore.collection("chats").document(chatId).update("recording.$uid", recording).addOnFailureListener { }
     }
 
     fun markAsRead(chatId: String, myUid: String) {
-        firestore.collection("chats").document(chatId)
-            .update("unread.$myUid", 0L)
-            .addOnFailureListener { }
+        firestore.collection("chats").document(chatId).update("unread.$myUid", 0L).addOnFailureListener { }
     }
 
     fun markMessagesAsRead(chatId: String, myUid: String) {
@@ -316,9 +348,7 @@ class FirestoreRepository(
             .addOnSuccessListener { snapshot ->
                 snapshot.documents.forEach { doc ->
                     val senderId = doc.getString("senderId") ?: ""
-                    if (senderId != myUid) {
-                        doc.reference.update("read", true)
-                    }
+                    if (senderId != myUid) doc.reference.update("read", true)
                 }
             }
     }
@@ -334,18 +364,14 @@ class FirestoreRepository(
                         val rawReactions = doc.get("reactions") as? Map<*, *> ?: emptyMap<String, Any>()
                         val reactions = mutableMapOf<String, List<String>>()
                         rawReactions.forEach { (k, v) ->
-                            if (k is String) {
-                                reactions[k] = (v as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                            }
+                            if (k is String) reactions[k] = (v as? List<*>)?.filterIsInstance<String>() ?: emptyList()
                         }
                         val locMap = doc.get("location") as? Map<*, *>
-                        val location = if (locMap != null) {
-                            LocationData(
-                                lat = (locMap["lat"] as? Number)?.toDouble() ?: 0.0,
-                                lng = (locMap["lng"] as? Number)?.toDouble() ?: 0.0,
-                                label = locMap["label"] as? String ?: ""
-                            )
-                        } else null
+                        val location = if (locMap != null) LocationData(
+                            lat = (locMap["lat"] as? Number)?.toDouble() ?: 0.0,
+                            lng = (locMap["lng"] as? Number)?.toDouble() ?: 0.0,
+                            label = locMap["label"] as? String ?: ""
+                        ) else null
 
                         Message(
                             id = doc.id,
@@ -384,18 +410,23 @@ class FirestoreRepository(
                         if (hidden.contains(uid)) return@mapNotNull null
 
                         val participants = (doc.get("participants") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        if (!participants.contains(uid)) return@mapNotNull null
+
                         val admins = (doc.get("admins") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                        val type = doc.getString("type") ?: "private"
-                        val isGroup = type == "group"
+                        val isGroup = (doc.getString("type") ?: "private") == "group"
                         val groupName = doc.getString("name") ?: ""
                         val groupAvatar = doc.getString("groupAvatarBase64") ?: ""
                         val otherUid = if (isGroup) "" else participants.firstOrNull { it != uid } ?: ""
+
+                        if (!isGroup && otherUid.isBlank()) return@mapNotNull null
+
                         val unreadMap = doc.get("unread") as? Map<*, *> ?: emptyMap<String, Any>()
                         val unreadCount = (unreadMap[uid] as? Number)?.toInt() ?: 0
                         val typingMap = doc.get("typing") as? Map<*, *> ?: emptyMap<String, Any>()
                         val recordingMap = doc.get("recording") as? Map<*, *> ?: emptyMap<String, Any>()
                         val pinnedBy = (doc.get("pinnedBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
                         val mutedBy = (doc.get("mutedBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        val archivedBy = (doc.get("archivedBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
                         val clearedMap = doc.get("clearedAt") as? Map<*, *> ?: emptyMap<String, Any>()
                         val clearedAt = (clearedMap[uid] as? Number)?.toLong() ?: 0L
 
@@ -418,6 +449,7 @@ class FirestoreRepository(
                             pinnedText = doc.getString("pinnedText") ?: "",
                             isPinnedByMe = pinnedBy.contains(uid),
                             isMutedByMe = mutedBy.contains(uid),
+                            isArchivedByMe = archivedBy.contains(uid),
                             clearedAt = clearedAt
                         )
                     }
@@ -427,7 +459,156 @@ class FirestoreRepository(
         awaitClose { listener.remove() }
     }
 
+    fun addStory(
+        authorName: String,
+        authorAvatarBase64: String,
+        imageBase64: String,
+        caption: String,
+        onDone: (Boolean) -> Unit
+    ) {
+        val uid = auth.currentUser?.uid ?: return
+        val data = mapOf(
+            "authorUid" to uid,
+            "authorName" to authorName,
+            "authorAvatarBase64" to authorAvatarBase64,
+            "imageBase64" to imageBase64,
+            "caption" to caption,
+            "createdAt" to System.currentTimeMillis()
+        )
+        firestore.collection("stories").add(data)
+            .addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { onDone(false) }
+    }
+
+    fun getStoriesFlow(): Flow<List<Story>> = callbackFlow {
+        val listener = firestore.collection("stories")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, _ ->
+                if (snapshot != null) {
+                    val now = System.currentTimeMillis()
+                    val stories = snapshot.documents.mapNotNull { doc ->
+                        val createdAt = doc.getLong("createdAt") ?: 0L
+                        if (now - createdAt > 24 * 60 * 60 * 1000L) return@mapNotNull null
+                        Story(
+                            id = doc.id,
+                            authorUid = doc.getString("authorUid") ?: "",
+                            authorName = doc.getString("authorName") ?: "",
+                            authorAvatarBase64 = doc.getString("authorAvatarBase64") ?: "",
+                            imageBase64 = doc.getString("imageBase64") ?: "",
+                            caption = doc.getString("caption") ?: "",
+                            createdAt = createdAt
+                        )
+                    }
+                    trySend(stories)
+                }
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun deleteStory(storyId: String) {
+        firestore.collection("stories").document(storyId).delete().addOnFailureListener { }
+    }
+
+    fun addContact(uid: String, contactUid: String, name: String, email: String, avatarBase64: String, onDone: (Boolean) -> Unit) {
+        if (uid == contactUid) { onDone(false); return }
+        firestore.collection("users").document(uid)
+            .collection("contacts").document(contactUid)
+            .set(
+                mapOf(
+                    "uid" to contactUid,
+                    "name" to name,
+                    "email" to email,
+                    "avatarBase64" to avatarBase64,
+                    "addedAt" to System.currentTimeMillis()
+                )
+            )
+            .addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { onDone(false) }
+    }
+
+    fun removeContact(uid: String, contactUid: String) {
+        firestore.collection("users").document(uid)
+            .collection("contacts").document(contactUid)
+            .delete()
+            .addOnFailureListener { }
+    }
+
+    fun getContactsFlow(uid: String): Flow<List<Contact>> = callbackFlow {
+        val listener = firestore.collection("users").document(uid)
+            .collection("contacts")
+            .addSnapshotListener { snapshot, _ ->
+                if (snapshot != null) {
+                    val contacts = snapshot.documents.mapNotNull { doc ->
+                        if (doc.id == uid) return@mapNotNull null
+                        Contact(
+                            uid = doc.id,
+                            name = doc.getString("name") ?: "",
+                            email = doc.getString("email") ?: "",
+                            avatarBase64 = doc.getString("avatarBase64") ?: "",
+                            addedAt = doc.getLong("addedAt") ?: 0L
+                        )
+                    }
+                    trySend(contacts)
+                }
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun addCallRecordForBoth(
+        myUid: String,
+        otherUid: String,
+        otherName: String,
+        type: String = "voice",
+        status: String = "completed"
+    ) {
+        if (myUid == otherUid || myUid.isBlank() || otherUid.isBlank()) return
+        val now = System.currentTimeMillis()
+        firestore.collection("users").document(myUid)
+            .collection("calls").add(
+                mapOf(
+                    "otherUid" to otherUid,
+                    "otherName" to otherName,
+                    "type" to type,
+                    "direction" to "out",
+                    "status" to status,
+                    "timestamp" to now
+                )
+            )
+        firestore.collection("users").document(otherUid)
+            .collection("calls").add(
+                mapOf(
+                    "otherUid" to myUid,
+                    "otherName" to otherName,
+                    "type" to type,
+                    "direction" to "in",
+                    "status" to status,
+                    "timestamp" to now
+                )
+            )
+    }
+
+    fun countAllMessages(chatIds: List<String>, onDone: (Int) -> Unit) {
+        if (chatIds.isEmpty()) { onDone(0); return }
+        var total = 0
+        var pending = chatIds.size
+        chatIds.forEach { chatId ->
+            firestore.collection("chats").document(chatId)
+                .collection("messages")
+                .get()
+                .addOnSuccessListener { snap ->
+                    total += snap.size()
+                    pending -= 1
+                    if (pending == 0) onDone(total)
+                }
+                .addOnFailureListener {
+                    pending -= 1
+                    if (pending == 0) onDone(total)
+                }
+        }
+    }
+
     fun chatIdFor(u1: String, u2: String): String {
+        if (u1 == u2 || u1.isBlank() || u2.isBlank()) return ""
         return if (u1 < u2) "${u1}_$u2" else "${u2}_$u1"
     }
 }

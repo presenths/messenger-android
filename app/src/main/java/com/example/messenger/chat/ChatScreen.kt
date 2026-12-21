@@ -3,6 +3,7 @@ package com.example.messenger.chat
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -61,6 +64,8 @@ import com.example.messenger.data.Message
 import com.example.messenger.ui.Avatar
 import com.example.messenger.ui.MediaUtils
 import com.example.messenger.ui.theme.AppColors
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -199,6 +204,28 @@ fun ChatScreen(
                         IconButton(onClick = { showSearch = !showSearch; if (!showSearch) query = "" }) {
                             Icon(if (showSearch) Icons.Default.Close else Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onBackground)
                         }
+                        if (!chat.isGroup) {
+                            IconButton(onClick = {
+                                val myUid = FirebaseAuth.getInstance().currentUser?.uid
+                                if (myUid != null) {
+                                    FirebaseFirestore.getInstance()
+                                        .collection("users").document(myUid)
+                                        .collection("calls").add(
+                                            mapOf(
+                                                "otherUid" to chat.otherUid,
+                                                "otherName" to chat.displayName,
+                                                "type" to "voice",
+                                                "direction" to "out",
+                                                "status" to "completed",
+                                                "timestamp" to System.currentTimeMillis()
+                                            )
+                                        )
+                                }
+                                Toast.makeText(context, "Звонок: ${chat.displayName} (симуляция)", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Default.Call, "Позвонить", tint = AppColors.Accent)
+                            }
+                        }
                         if (chat.isGroup) IconButton(onClick = onOpenGroupInfo) { Icon(Icons.Default.MoreVert, null, tint = MaterialTheme.colorScheme.onBackground) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
@@ -273,18 +300,14 @@ fun ChatScreen(
             }
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize()) {
-                // Плашка закреплённого — СВЕРХУ
                 if (chat.pinnedText.isNotBlank() && query.isBlank()) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .clickable {
-                                val idx = messages.indexOfFirst { it.id == chat.pinnedMessageId }
-                                if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
-                            }
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable {
+                            val idx = messages.indexOfFirst { it.id == chat.pinnedMessageId }
+                            if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                        }
                     ) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.PushPin, null, tint = AppColors.Accent)
@@ -293,9 +316,7 @@ fun ChatScreen(
                                 Text("Закреплено", style = MaterialTheme.typography.labelSmall, color = AppColors.Accent)
                                 Text(chat.pinnedText, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondaryDark, maxLines = 1)
                             }
-                            IconButton(onClick = onUnpin) {
-                                Icon(Icons.Default.Close, null, tint = AppColors.TextSecondaryDark)
-                            }
+                            IconButton(onClick = onUnpin) { Icon(Icons.Default.Close, null, tint = AppColors.TextSecondaryDark) }
                         }
                     }
                 }
@@ -310,9 +331,7 @@ fun ChatScreen(
                     Box(Modifier.fillMaxSize()) {
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .mouseScroll(listState, scope),
+                            modifier = Modifier.fillMaxSize().mouseScroll(listState, scope),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) {
@@ -491,6 +510,29 @@ fun ChatScreen(
                             TextButton(onClick = { clipboard.setText(AnnotatedString(msg.text)); menuFor = null }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Default.ContentCopy, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Копировать текст", color = Color.White)
                             }
+                        }
+                        TextButton(
+                            onClick = {
+                                val uid = FirebaseAuth.getInstance().currentUser?.uid
+                                if (uid != null) {
+                                    FirebaseFirestore.getInstance()
+                                        .collection("users").document(uid)
+                                        .collection("favorites")
+                                        .add(
+                                            mapOf(
+                                                "text" to msg.text.ifBlank { "📷 Фото" },
+                                                "senderName" to msg.senderName.ifBlank { msg.senderId },
+                                                "timestamp" to System.currentTimeMillis()
+                                            )
+                                        )
+                                }
+                                menuFor = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Star, null, tint = AppColors.Accent)
+                            Spacer(Modifier.width(8.dp))
+                            Text("В избранное", color = Color.White)
                         }
                         if (isMine) {
                             TextButton(onClick = { editing = msg; input = msg.text; replyTo = null; menuFor = null }, modifier = Modifier.fillMaxWidth()) {

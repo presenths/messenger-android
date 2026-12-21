@@ -5,9 +5,11 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.messenger.data.ChatPreview
+import com.example.messenger.data.Contact
 import com.example.messenger.data.FirestoreRepository
 import com.example.messenger.data.LocationData
 import com.example.messenger.data.Message
+import com.example.messenger.data.Story
 import com.example.messenger.data.User
 import com.example.messenger.ui.MediaUtils
 import com.google.firebase.auth.FirebaseAuth
@@ -29,9 +31,22 @@ class ChatViewModel(
     private val _messages = MutableStateFlow<List<Message>>(emptyList())
     val messages: StateFlow<List<Message>> = _messages.asStateFlow()
 
+    private val _stories = MutableStateFlow<List<Story>>(emptyList())
+    val stories: StateFlow<List<Story>> = _stories.asStateFlow()
+
+    private val _contacts = MutableStateFlow<List<Contact>>(emptyList())
+    val contacts: StateFlow<List<Contact>> = _contacts.asStateFlow()
+
+    private val _totalMessages = MutableStateFlow(0)
+    val totalMessages: StateFlow<Int> = _totalMessages.asStateFlow()
+
+    private val _totalStories = MutableStateFlow(0)
+    val totalStories: StateFlow<Int> = _totalStories.asStateFlow()
+
     private var chatsRaw: List<ChatPreview> = emptyList()
     private var currentChat: ChatPreview? = null
     private var myName: String = ""
+    private var energySaving: Boolean = false
     val myUid: String = FirebaseAuth.getInstance().currentUser?.uid ?: ""
 
     init {
@@ -47,8 +62,29 @@ class ChatViewModel(
             repo.getChatsFlow().collect { list ->
                 chatsRaw = list
                 enrichChats()
+                refreshCounts()
             }
         }
+        viewModelScope.launch {
+            repo.getStoriesFlow().collect { list ->
+                _stories.value = list
+                _totalStories.value = list.size
+            }
+        }
+        viewModelScope.launch {
+            repo.getContactsFlow(myUid).collect { list ->
+                _contacts.value = list.filter { it.uid != myUid }
+            }
+        }
+    }
+
+    fun setEnergySaving(enabled: Boolean) {
+        energySaving = enabled
+    }
+
+    private fun refreshCounts() {
+        val ids = chatsRaw.map { it.chatId }
+        repo.countAllMessages(ids) { count -> _totalMessages.value = count }
     }
 
     private fun enrichChats() {
@@ -72,8 +108,11 @@ class ChatViewModel(
     }
 
     fun openChat(chat: ChatPreview) {
+        if (!chat.isGroup && chat.otherUid.isBlank()) return
+        if (!chat.isGroup && chat.otherUid == myUid) return
         val chatId = if (chat.isGroup) chat.chatId else repo.chatIdFor(myUid, chat.otherUid)
-        val participants = if (chat.isGroup) chat.participants else listOf(myUid, chat.otherUid)
+        if (chatId.isBlank()) return
+        val participants = if (chat.isGroup) chat.participants else listOf(myUid, chat.otherUid).distinct()
         currentChat = chat.copy(chatId = chatId, participants = participants)
 
         viewModelScope.launch {
@@ -85,15 +124,45 @@ class ChatViewModel(
         repo.markMessagesAsRead(chatId, myUid)
     }
 
+    fun ensureChatAndOpen(user: User, onOpened: (ChatPreview) -> Unit) {
+        if (user.uid == myUid) return
+        repo.ensurePrivateChat(myUid, user.uid) { chatId ->
+            if (chatId.isBlank()) return@ensurePrivateChat
+            val preview = ChatPreview(
+                chatId = chatId,
+                otherUid = user.uid,
+                otherName = user.name,
+                otherEmail = user.email,
+                otherAvatarBase64 = user.avatarBase64,
+                participants = listOf(myUid, user.uid)
+            )
+            openChat(preview)
+            onOpened(preview)
+        }
+    }
+
+    fun callUser(user: User) {
+        if (user.uid == myUid) return
+        repo.addCallRecordForBoth(
+            myUid = myUid,
+            otherUid = user.uid,
+            otherName = myName.ifBlank { "Пользователь" },
+            type = "voice",
+            status = "completed"
+        )
+    }
+
     fun closeChat() {
         currentChat = null
         _messages.value = emptyList()
     }
 
     fun createGroup(name: String, memberUids: List<String>, onCreated: (ChatPreview) -> Unit) {
-        repo.createGroup(name, memberUids) { chatId ->
+        val cleanMembers = memberUids.filter { it != myUid && it.isNotBlank() }.distinct()
+        if (cleanMembers.isEmpty()) return
+        repo.createGroup(name, cleanMembers) { chatId ->
             if (chatId.isBlank()) return@createGroup
-            val participants = (memberUids + myUid).distinct()
+            val participants = (cleanMembers + myUid).distinct()
             val preview = ChatPreview(
                 chatId = chatId, isGroup = true, groupName = name,
                 otherName = name, participants = participants, admins = listOf(myUid)
@@ -106,7 +175,8 @@ class ChatViewModel(
     fun addMembersToCurrentGroup(newUids: List<String>) {
         val chat = currentChat ?: return
         if (!chat.isGroup) return
-        repo.addMembersToGroup(chat.chatId, newUids)
+        val clean = newUids.filter { it != myUid }.distinct()
+        repo.addMembersToGroup(chat.chatId, clean)
     }
 
     fun leaveCurrentGroup(onLeft: () -> Unit) {
@@ -118,12 +188,14 @@ class ChatViewModel(
 
     fun togglePinChat(chat: ChatPreview) = repo.setChatPinnedForMe(chat.chatId, myUid, !chat.isPinnedByMe)
     fun toggleMuteChat(chat: ChatPreview) = repo.setChatMutedForMe(chat.chatId, myUid, !chat.isMutedByMe)
+    fun toggleArchiveChat(chat: ChatPreview) = repo.setChatArchivedForMe(chat.chatId, myUid, !chat.isArchivedByMe)
     fun clearChat(chat: ChatPreview) = repo.clearChatForMe(chat.chatId, myUid)
     fun hideChat(chat: ChatPreview) = repo.hideChatForMe(chat.chatId, myUid)
 
     fun send(text: String, replyTo: Message? = null) {
         val chat = currentChat ?: return
         if (text.isBlank()) return
+        if (!chat.isGroup && chat.otherUid == myUid) return
         repo.sendMessage(
             chatId = chat.chatId, text = text.trim(), senderName = myName, participants = chat.participants,
             replyToId = replyTo?.id ?: "", replyToText = replyTo?.text ?: "", replyToSender = replyTo?.senderId ?: ""
@@ -133,6 +205,7 @@ class ChatViewModel(
 
     fun sendImage(context: Context, uri: Uri, replyTo: Message? = null) {
         val chat = currentChat ?: return
+        if (!chat.isGroup && chat.otherUid == myUid) return
         val base64 = MediaUtils.uriToBase64Image(context, uri) ?: return
         repo.sendMessage(
             chatId = chat.chatId, text = "", senderName = myName, participants = chat.participants,
@@ -143,6 +216,7 @@ class ChatViewModel(
 
     fun sendVoice(base64Audio: String, durationMs: Long, replyTo: Message? = null) {
         val chat = currentChat ?: return
+        if (!chat.isGroup && chat.otherUid == myUid) return
         repo.sendMessage(
             chatId = chat.chatId, text = "", senderName = myName, participants = chat.participants,
             replyToId = replyTo?.id ?: "", replyToText = replyTo?.text ?: "", replyToSender = replyTo?.senderId ?: "",
@@ -153,6 +227,7 @@ class ChatViewModel(
 
     fun sendLocation(location: LocationData) {
         val chat = currentChat ?: return
+        if (!chat.isGroup && chat.otherUid == myUid) return
         repo.sendMessage(
             chatId = chat.chatId, text = "", senderName = myName, participants = chat.participants,
             location = location
@@ -160,8 +235,9 @@ class ChatViewModel(
     }
 
     fun forwardMessage(msg: Message, target: ChatPreview) {
+        if (!target.isGroup && target.otherUid == myUid) return
         val targetChatId = if (target.isGroup) target.chatId else repo.chatIdFor(myUid, target.otherUid)
-        val participants = if (target.isGroup) target.participants else listOf(myUid, target.otherUid)
+        val participants = if (target.isGroup) target.participants else listOf(myUid, target.otherUid).distinct()
         repo.sendMessage(
             chatId = targetChatId, text = msg.text, senderName = myName, participants = participants,
             imageBase64 = msg.imageBase64, audioBase64 = msg.audioBase64, audioDurationMs = msg.audioDurationMs,
@@ -206,11 +282,13 @@ class ChatViewModel(
 
     fun setTyping(typing: Boolean) {
         val chat = currentChat ?: return
+        if (energySaving) return
         repo.setTyping(chat.chatId, myUid, typing)
     }
 
     fun setRecording(recording: Boolean) {
         val chat = currentChat ?: return
+        if (energySaving) return
         repo.setRecording(chat.chatId, myUid, recording)
     }
 
@@ -221,5 +299,33 @@ class ChatViewModel(
         }
     }
 
-    fun updatePresence() = repo.updateLastSeen(myUid)
+    fun addStory(context: Context, uri: Uri, caption: String, onDone: (Boolean) -> Unit) {
+        val base64 = MediaUtils.uriToBase64Image(context, uri, maxSize = 720, quality = 45)
+        if (base64 == null) { onDone(false); return }
+        val myUser = _users.value.firstOrNull { it.uid == myUid }
+        repo.addStory(
+            authorName = myUser?.name ?: myName,
+            authorAvatarBase64 = myUser?.avatarBase64 ?: "",
+            imageBase64 = base64,
+            caption = caption
+        ) { ok -> onDone(ok) }
+    }
+
+    fun deleteStory(storyId: String) {
+        repo.deleteStory(storyId)
+    }
+
+    fun addContact(user: User) {
+        if (user.uid == myUid) return
+        repo.addContact(myUid, user.uid, user.name, user.email, user.avatarBase64) { }
+    }
+
+    fun removeContact(contactUid: String) {
+        repo.removeContact(myUid, contactUid)
+    }
+
+    fun updatePresence() {
+        if (energySaving) return
+        repo.updateLastSeen(myUid)
+    }
 }

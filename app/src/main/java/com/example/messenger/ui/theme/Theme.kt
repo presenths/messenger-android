@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 object AppColors {
-    val Accent = Color(0xFF00E5C3)
+    var Accent: Color = Color(0xFF00E5C3)
     val AccentDim = Color(0xFF0D9488)
     val BgDark = Color(0xFF070B14)
     val SurfaceDark = Color(0xFF101826)
@@ -22,6 +22,14 @@ object AppColors {
     val TextSecondaryDark = Color(0xFF94A3B8)
     val Danger = Color(0xFFFF5C5C)
     val Warning = Color(0xFFFFB020)
+
+    val accentPresets = listOf(
+        Color(0xFF00E5C3),
+        Color(0xFF8B5CF6),
+        Color(0xFF3B82F6),
+        Color(0xFFEC4899),
+        Color(0xFF10B981)
+    )
 }
 
 enum class ThemeMode { SYSTEM, DARK, AMOLED, LIGHT }
@@ -87,15 +95,21 @@ private val AppTypography = Typography(
 @Composable
 fun MessengerTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
+    accent: Color = AppColors.Accent,
     isSystemDark: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (themeMode) {
+    val base = when (themeMode) {
         ThemeMode.LIGHT -> LightColors
         ThemeMode.DARK -> DarkColors
         ThemeMode.AMOLED -> AmoledColors
         ThemeMode.SYSTEM -> if (isSystemDark) DarkColors else LightColors
     }
+    val colorScheme = base.copy(
+        primary = accent,
+        onPrimary = Color(0xFF00251F),
+        onPrimaryContainer = accent
+    )
     val isLight = colorScheme.background.luminanceCompat() > 0.5f
 
     val view = LocalView.current

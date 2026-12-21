@@ -1,5 +1,8 @@
 package com.example.messenger.chat
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -11,8 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,15 +28,15 @@ import com.example.messenger.ui.Avatar
 import com.example.messenger.ui.GlassCard
 import com.example.messenger.ui.MediaUtils
 import com.example.messenger.ui.theme.AppColors
-import com.example.messenger.ui.theme.ThemeMode
+import java.text.SimpleDateFormat
+import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     user: User?,
-    themeMode: ThemeMode,
-    onThemeChange: (ThemeMode) -> Unit,
     onSave: (String, String, String, (Boolean) -> Unit) -> Unit,
+    onOpenSettings: () -> Unit,
     onBack: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -43,6 +45,7 @@ fun ProfileScreen(
     var bio by remember(user) { mutableStateOf(user?.bio ?: "") }
     var avatarBase64 by remember(user) { mutableStateOf(user?.avatarBase64 ?: "") }
     var savedMsg by remember { mutableStateOf<String?>(null) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) MediaUtils.uriToAvatarBase64(context, uri)?.let { avatarBase64 = it }
@@ -52,8 +55,11 @@ fun ProfileScreen(
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) } },
-                title = { Text("Профиль", color = Color.White, fontWeight = FontWeight.Bold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = MaterialTheme.colorScheme.onBackground) } },
+                title = { Text("Профиль", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, null, tint = MaterialTheme.colorScheme.onBackground) }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             )
         }
@@ -63,10 +69,10 @@ fun ProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box {
-                Avatar(name.ifBlank { "?" }, user?.uid ?: name, avatarBase64, 104.dp)
+                Avatar(name.ifBlank { "?" }, user?.uid ?: name, avatarBase64, 110.dp)
                 Surface(
                     shape = RoundedCornerShape(50), color = AppColors.Accent,
-                    modifier = Modifier.align(Alignment.BottomEnd).size(32.dp).clickable {
+                    modifier = Modifier.align(Alignment.BottomEnd).size(34.dp).clickable {
                         avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
                 ) {
@@ -75,32 +81,53 @@ fun ProfileScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+
+            Spacer(Modifier.height(12.dp))
+            Text(name.ifBlank { "Без имени" }, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
             Text(user?.email ?: "", color = AppColors.TextSecondaryDark)
-            Spacer(Modifier.height(20.dp))
+            if (!user?.bio.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(bio, color = AppColors.TextSecondaryDark, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Статистика
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard(Modifier.weight(1f), title = "UID", value = (user?.uid ?: "").take(8) + "…", icon = Icons.Default.Badge)
+                StatCard(Modifier.weight(1f), title = "В сети", value = lastSeenText(user?.lastSeen ?: 0L), icon = Icons.Default.AccessTime)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard(Modifier.weight(1f), title = "Аккаунт с", value = formatDateShort(user?.createdAt ?: 0L), icon = Icons.Default.CalendarMonth)
+                StatCard(
+                    Modifier.weight(1f), title = "UID", value = "Копировать", icon = Icons.Default.ContentCopy,
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("UID", user?.uid ?: ""))
+                        savedMsg = "UID скопирован"
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
 
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp)) {
+                    Text("Редактировать", color = AppColors.TextSecondaryDark, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = name, onValueChange = { name = it; savedMsg = null },
                         label = { Text("Имя") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                            focusedBorderColor = AppColors.Accent, unfocusedBorderColor = Color(0xFF2A3A52),
-                            cursorColor = AppColors.Accent
-                        )
+                        colors = fieldColors()
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = bio, onValueChange = { bio = it; savedMsg = null },
                         label = { Text("О себе") }, maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                            focusedBorderColor = AppColors.Accent, unfocusedBorderColor = Color(0xFF2A3A52),
-                            cursorColor = AppColors.Accent
-                        )
+                        colors = fieldColors()
                     )
                     Spacer(Modifier.height(12.dp))
                     Button(
@@ -116,21 +143,11 @@ fun ProfileScreen(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("Тема", color = AppColors.TextSecondaryDark, style = MaterialTheme.typography.labelSmall)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeChip("Тёмная", themeMode == ThemeMode.DARK) { onThemeChange(ThemeMode.DARK) }
-                        ThemeChip("AMOLED", themeMode == ThemeMode.AMOLED) { onThemeChange(ThemeMode.AMOLED) }
-                        ThemeChip("Светлая", themeMode == ThemeMode.LIGHT) { onThemeChange(ThemeMode.LIGHT) }
-                    }
-                }
-            }
             Spacer(Modifier.height(16.dp))
+
             Button(
-                onClick = onSignOut, shape = RoundedCornerShape(16.dp),
+                onClick = { showLogoutDialog = true },
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Danger, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
@@ -139,14 +156,65 @@ fun ProfileScreen(
             }
         }
     }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Выйти из аккаунта?", color = MaterialTheme.colorScheme.onSurface) },
+            text = { Text("Вы уверены, что хотите выйти?", color = AppColors.TextSecondaryDark) },
+            confirmButton = {
+                TextButton(onClick = { showLogoutDialog = false; onSignOut() }) { Text("Выйти", color = AppColors.Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) { Text("Отмена", color = AppColors.TextSecondaryDark) }
+            }
+        )
+    }
 }
 
 @Composable
-private fun ThemeChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected, onClick = onClick, label = { Text(label) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AppColors.Accent, selectedLabelColor = Color(0xFF00251F), labelColor = Color.White
+private fun StatCard(
+    modifier: Modifier = Modifier,
+    title: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: (() -> Unit)? = null
+) {
+    GlassCard(
+        modifier = modifier.then(
+            if (onClick != null) Modifier.clickable { onClick() } else Modifier
         )
-    )
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Icon(icon, null, tint = AppColors.Accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(title, color = AppColors.TextSecondaryDark, style = MaterialTheme.typography.labelSmall)
+            Text(value, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+    focusedBorderColor = AppColors.Accent, unfocusedBorderColor = Color(0xFF2A3A52),
+    focusedLabelColor = AppColors.Accent, unfocusedLabelColor = AppColors.TextSecondaryDark,
+    cursorColor = AppColors.Accent
+)
+
+private fun lastSeenText(lastSeen: Long): String {
+    if (lastSeen == 0L) return "не в сети"
+    val diff = System.currentTimeMillis() - lastSeen
+    return when {
+        diff < 60_000L -> "в сети"
+        diff < 3_600_000L -> "${diff / 60_000} мин"
+        diff < 86_400_000L -> "${diff / 3_600_000} ч"
+        else -> "${diff / 86_400_000L} дн"
+    }
+}
+
+private fun formatDateShort(ts: Long): String {
+    if (ts == 0L) return "—"
+    return SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(ts))
 }

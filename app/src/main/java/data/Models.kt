@@ -6,7 +6,8 @@ data class User(
     val email: String = "",
     val bio: String = "",
     val avatarBase64: String = "",
-    val lastSeen: Long = 0L
+    val lastSeen: Long = 0L,
+    val createdAt: Long = 0L
 )
 
 data class LocationData(
@@ -59,9 +60,46 @@ data class ChatPreview(
     val pinnedText: String = "",
     val isPinnedByMe: Boolean = false,
     val isMutedByMe: Boolean = false,
+    val isArchivedByMe: Boolean = false,
     val clearedAt: Long = 0L
 ) {
     val displayName: String get() = if (isGroup) groupName.ifBlank { "Группа" } else otherName.ifBlank { otherEmail }
     val avatarId: String get() = if (isGroup) chatId else otherUid
     val avatarBase64: String get() = if (isGroup) groupAvatarBase64 else otherAvatarBase64
 }
+
+data class Story(
+    val id: String = "",
+    val authorUid: String = "",
+    val authorName: String = "",
+    val authorAvatarBase64: String = "",
+    val imageBase64: String = "",
+    val caption: String = "",
+    val createdAt: Long = 0L
+)
+
+data class CallRecord(
+    val id: String = "",
+    val otherUid: String = "",
+    val otherName: String = "",
+    val type: String = "voice",       // "voice" | "video"
+    val direction: String = "out",    // "out" | "in"
+    val status: String = "missed",    // "completed" | "missed" | "declined"
+    val timestamp: Long = 0L
+)
+
+data class DeviceInfo(
+    val id: String = "",
+    val model: String = "",
+    val manufacturer: String = "",
+    val androidVersion: String = "",
+    val lastSeen: Long = 0L
+)
+
+data class Contact(
+    val uid: String = "",
+    val name: String = "",
+    val email: String = "",
+    val avatarBase64: String = "",
+    val addedAt: Long = 0L
+)
