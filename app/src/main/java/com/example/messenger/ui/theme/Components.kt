@@ -2,7 +2,6 @@ package com.example.messenger.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,18 +21,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.messenger.ui.theme.AppColors
 import kotlin.math.abs
 
 private val gradients = listOf(
-    listOf(Color(0xFF00E5C3), Color(0xFF0077B6)),
-    listOf(Color(0xFF7C3AED), Color(0xFFDB2777)),
-    listOf(Color(0xFFF59E0B), Color(0xFFEF4444)),
-    listOf(Color(0xFF10B981), Color(0xFF059669)),
-    listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8)),
-    listOf(Color(0xFFEC4899), Color(0xFF8B5CF6)),
-    listOf(Color(0xFF06B6D4), Color(0xFF3B82F6)),
-    listOf(Color(0xFFF97316), Color(0xFFEA580C))
+    listOf(Color(0xFF5288C1), Color(0xFF2B5278)),
+    listOf(Color(0xFF8774E1), Color(0xFF5E4BB8)),
+    listOf(Color(0xFFE17076), Color(0xFFB84A52)),
+    listOf(Color(0xFF7BC862), Color(0xFF4A9E38)),
+    listOf(Color(0xFF65AADD), Color(0xFF3D7DB0)),
+    listOf(Color(0xFFEE7AE6), Color(0xFFB84BB0)),
+    listOf(Color(0xFFFAA774), Color(0xFFC97A4A)),
+    listOf(Color(0xFF6EC9CB), Color(0xFF3E9A9C))
 )
 
 fun gradientForId(id: String): List<Color> {
@@ -68,7 +66,7 @@ fun Avatar(
                 Text(
                     text = name.firstOrNull()?.uppercase() ?: "?",
                     color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = (size.value * 0.44f).sp
                 )
             }
@@ -79,8 +77,10 @@ fun Avatar(
                     .size(size * 0.28f)
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
-                    .background(if (isOnline) AppColors.Accent else AppColors.TextSecondaryDark)
-                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                    .background(
+                        if (isOnline) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
             )
         }
     }
@@ -88,10 +88,11 @@ fun Avatar(
 
 @Composable
 fun ChatBackground(content: @Composable () -> Unit) {
-    val bg = MaterialTheme.colorScheme.background
-    val surf = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-    val brush = Brush.verticalGradient(listOf(bg, surf, bg))
-    Box(modifier = Modifier.fillMaxSize().background(brush)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         content()
     }
 }
@@ -99,17 +100,15 @@ fun ChatBackground(content: @Composable () -> Unit) {
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(12.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
-            .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape)
     ) {
         Column(content = content)
     }

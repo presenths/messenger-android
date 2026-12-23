@@ -19,27 +19,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,6 +69,7 @@ fun ChatScreen(
     onSend: (String, Message?) -> Unit,
     onSendImage: (Uri, Message?) -> Unit,
     onSendVoice: (String, Long, Message?) -> Unit,
+    onSendVideoCircle: (File, Long) -> Unit,
     onSendLocation: (LocationData) -> Unit,
     onToggleReaction: (String, String) -> Unit,
     onForward: (Message, ChatPreview) -> Unit,
@@ -107,6 +94,7 @@ fun ChatScreen(
     var query by remember { mutableStateOf("") }
     var forwardFor by remember { mutableStateOf<Message?>(null) }
     var showAttach by remember { mutableStateOf(false) }
+    var showVideoCircle by remember { mutableStateOf(false) }
 
     var isRecording by remember { mutableStateOf(false) }
     var recordStartMs by remember { mutableStateOf(0L) }
@@ -265,7 +253,7 @@ fun ChatScreen(
                                     maxLines = 4, shape = RoundedCornerShape(24.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                                        focusedContainerColor = Color(0xFF141E2E), unfocusedContainerColor = Color(0xFF141E2E),
+                                        focusedContainerColor = Color(0xFF17212B), unfocusedContainerColor = Color(0xFF17212B),
                                         focusedBorderColor = AppColors.Accent, unfocusedBorderColor = Color(0xFF1F2D42),
                                         cursorColor = AppColors.Accent
                                     )
@@ -278,20 +266,30 @@ fun ChatScreen(
                                             input = ""; editing = null; replyTo = null; onTyping(false)
                                         },
                                         modifier = Modifier.size(48.dp), shape = RoundedCornerShape(16.dp),
-                                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = AppColors.Accent, contentColor = Color(0xFF00251F))
+                                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = AppColors.Accent, contentColor = Color.White)
                                     ) { Icon(Icons.AutoMirrored.Filled.Send, null) }
                                 } else {
-                                    FilledIconButton(
-                                        onClick = {
-                                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                            if (granted) startRecording(context) { rec, file ->
-                                                recorder = rec; recordFile = file; isRecording = true
-                                                recordStartMs = System.currentTimeMillis(); recordSeconds = 0; onRecording(true)
-                                            } else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        },
-                                        modifier = Modifier.size(48.dp), shape = RoundedCornerShape(16.dp),
-                                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = AppColors.Accent)
-                                    ) { Icon(Icons.Default.Mic, null) }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FilledIconButton(
+                                            onClick = { showVideoCircle = true },
+                                            modifier = Modifier.size(48.dp),
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = AppColors.Accent)
+                                        ) { Icon(Icons.Default.FiberManualRecord, "Кружок", modifier = Modifier.size(22.dp)) }
+                                        Spacer(Modifier.width(6.dp))
+                                        FilledIconButton(
+                                            onClick = {
+                                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                                if (granted) startRecording(context) { rec, file ->
+                                                    recorder = rec; recordFile = file; isRecording = true
+                                                    recordStartMs = System.currentTimeMillis(); recordSeconds = 0; onRecording(true)
+                                                } else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            },
+                                            modifier = Modifier.size(48.dp),
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = AppColors.Accent)
+                                        ) { Icon(Icons.Default.Mic, "Голосовое", modifier = Modifier.size(22.dp)) }
+                                    }
                                 }
                             }
                         }
@@ -332,7 +330,7 @@ fun ChatScreen(
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize().mouseScroll(listState, scope),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) {
                             var lastDate = ""
@@ -351,29 +349,34 @@ fun ChatScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start) {
                                     Column(horizontalAlignment = if (isMine) Alignment.End else Alignment.Start) {
                                         Surface(
-                                            color = if (isMine) AppColors.Accent else MaterialTheme.colorScheme.surface,
-                                            shape = RoundedCornerShape(20.dp, 20.dp, if (isMine) 20.dp else 6.dp, if (isMine) 6.dp else 20.dp),
-                                            shadowElevation = 2.dp,
+                                            color = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(
+                                                topStart = 16.dp,
+                                                topEnd = 16.dp,
+                                                bottomStart = if (isMine) 16.dp else 4.dp,
+                                                bottomEnd = if (isMine) 4.dp else 16.dp
+                                            ),
+                                            shadowElevation = 1.dp,
                                             modifier = Modifier.widthIn(max = 290.dp).combinedClickable(
                                                 onClick = { if (!msg.deleted) menuFor = msg },
                                                 onLongClick = { menuFor = msg }
                                             )
                                         ) {
-                                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                                                 if (chat.isGroup && !isMine && !msg.deleted) {
                                                     Text(msg.senderName.ifBlank { "Участник" }, style = MaterialTheme.typography.labelSmall, color = AppColors.Accent, fontWeight = FontWeight.Bold)
                                                 }
                                                 if (msg.forwardedFrom.isNotBlank()) {
-                                                    Text("↪ Переслано от ${msg.forwardedFrom}", style = MaterialTheme.typography.labelSmall, color = if (isMine) Color(0xFF00332E) else AppColors.TextSecondaryDark)
+                                                    Text("↪ Переслано от ${msg.forwardedFrom}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                                 if (msg.deleted) {
-                                                    Text("Сообщение удалено", style = MaterialTheme.typography.bodyMedium, color = if (isMine) Color(0xFF00332E) else AppColors.TextSecondaryDark)
+                                                    Text("Сообщение удалено", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 } else {
                                                     if (msg.replyToText.isNotBlank()) {
-                                                        Surface(color = if (isMine) Color.Black.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.3f), shape = RoundedCornerShape(10.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+                                                        Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f), shape = RoundedCornerShape(10.dp), modifier = Modifier.padding(bottom = 4.dp)) {
                                                             Column(Modifier.padding(6.dp)) {
                                                                 Text("Ответ", style = MaterialTheme.typography.labelSmall, color = AppColors.Accent)
-                                                                Text(msg.replyToText, style = MaterialTheme.typography.bodySmall, color = Color.White, maxLines = 1)
+                                                                Text(msg.replyToText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                                                             }
                                                         }
                                                     }
@@ -383,7 +386,7 @@ fun ChatScreen(
                                                             Image(
                                                                 bitmap = bitmap.asImageBitmap(), contentDescription = "Фото",
                                                                 contentScale = ContentScale.Crop,
-                                                                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(14.dp)).clickable { fullImage = msg.imageBase64 }
+                                                                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(12.dp)).clickable { fullImage = msg.imageBase64 }
                                                             )
                                                             Spacer(Modifier.height(4.dp))
                                                         }
@@ -398,34 +401,47 @@ fun ChatScreen(
                                                                     player = MediaUtils.playBase64Audio(context, msg.audioBase64) { playingMsgId = null; player = null }
                                                                 }
                                                             }) {
-                                                                Icon(if (playingMsgId == msg.id) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp, null, tint = if (isMine) Color(0xFF00251F) else AppColors.Accent)
+                                                                Icon(if (playingMsgId == msg.id) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp, null, tint = AppColors.Accent)
                                                             }
-                                                            Text("Голосовое ${msg.audioDurationMs / 1000} сек", color = if (isMine) Color(0xFF00251F) else Color.White, style = MaterialTheme.typography.bodyMedium)
+                                                            Text("Голосовое ${msg.audioDurationMs / 1000} сек", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                                                        }
+                                                    }
+                                                    if (msg.videoBase64.isNotBlank()) {
+                                                        val videoFile = remember(msg.videoBase64) { MediaUtils.base64ToFile(context, msg.videoBase64, "circle_${msg.id}.mp4") }
+                                                        val frame = remember(msg.videoBase64) { videoFile?.let { MediaUtils.extractFirstFrame(context, it) } }
+                                                        if (frame != null) {
+                                                            Image(
+                                                                bitmap = frame.asImageBitmap(),
+                                                                contentDescription = "Кружок",
+                                                                contentScale = ContentScale.Crop,
+                                                                modifier = Modifier.size(150.dp).clip(CircleShape).clickable { fullImage = msg.videoBase64 }
+                                                            )
+                                                            Spacer(Modifier.height(4.dp))
                                                         }
                                                     }
                                                     if (msg.location != null) {
-                                                        Surface(color = if (isMine) Color.Black.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.3f), shape = RoundedCornerShape(12.dp)) {
+                                                        Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f), shape = RoundedCornerShape(12.dp)) {
                                                             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                                                 Icon(Icons.Default.LocationOn, null, tint = AppColors.Accent)
                                                                 Spacer(Modifier.width(6.dp))
                                                                 Column {
-                                                                    Text("Геолокация", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                                                    Text("${"%.4f".format(msg.location.lat)}, ${"%.4f".format(msg.location.lng)}", style = MaterialTheme.typography.labelSmall, color = AppColors.TextSecondaryDark)
+                                                                    Text("Геолокация", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                                                    Text("${"%.4f".format(msg.location.lat)}, ${"%.4f".format(msg.location.lng)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                                 }
                                                             }
                                                         }
                                                         Spacer(Modifier.height(4.dp))
                                                     }
                                                     if (msg.text.isNotBlank()) {
-                                                        Text(msg.text, style = MaterialTheme.typography.bodyLarge, color = if (isMine) Color(0xFF00251F) else Color.White)
+                                                        Text(msg.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                                                     }
                                                 }
                                                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                                                    if (msg.edited && !msg.deleted) Text("изм. ", style = MaterialTheme.typography.labelSmall, color = if (isMine) Color(0xFF00332E) else AppColors.TextSecondaryDark)
-                                                    Text(formatTime(msg.timestamp), style = MaterialTheme.typography.labelSmall, color = if (isMine) Color(0xFF00332E) else AppColors.TextSecondaryDark)
+                                                    if (msg.edited && !msg.deleted) Text("изм. ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(formatTime(msg.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     if (isMine && !msg.deleted) {
                                                         Spacer(Modifier.width(4.dp))
-                                                        Text(if (msg.read) "✓✓" else "✓", style = MaterialTheme.typography.labelSmall, color = if (isMine) Color(0xFF00332E) else AppColors.TextSecondaryDark)
+                                                        Text(if (msg.read) "✓✓" else "✓", style = MaterialTheme.typography.labelSmall, color = if (msg.read) AppColors.Accent else MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
                                                 }
                                             }
@@ -437,7 +453,7 @@ fun ChatScreen(
                                                 msg.reactions.forEach { (emoji, uids) ->
                                                     if (uids.isNotEmpty()) {
                                                         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.clickable { onToggleReaction(msg.id, emoji) }) {
-                                                            Text("${emoji} ${uids.size}", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                                            Text("${emoji} ${uids.size}", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                                         }
                                                     }
                                                 }
@@ -465,18 +481,31 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { showAttach = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Отправить", color = Color.White) },
+            title = { Text("Отправить", color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column {
                     TextButton(onClick = { showAttach = false; photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Image, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Фото из галереи", color = Color.White)
+                        Icon(Icons.Default.Image, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Фото из галереи", color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    TextButton(onClick = { showAttach = false; showVideoCircle = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.FiberManualRecord, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Кружок (видео)", color = MaterialTheme.colorScheme.onSurface)
                     }
                     TextButton(onClick = { showAttach = false; onSendLocation(LocationData(lat = 55.7558, lng = 37.6173, label = "Москва")) }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.LocationOn, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Геолокация", color = Color.White)
+                        Icon(Icons.Default.LocationOn, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Геолокация", color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             },
             confirmButton = {}
+        )
+    }
+
+    if (showVideoCircle) {
+        VideoCircleScreen(
+            onRecorded = { file, dur ->
+                onSendVideoCircle(file, dur)
+                showVideoCircle = false
+            },
+            onCancel = { showVideoCircle = false }
         )
     }
 
@@ -486,7 +515,7 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { menuFor = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Сообщение", color = Color.White) },
+            title = { Text("Сообщение", color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column {
                     if (!msg.deleted) {
@@ -498,17 +527,17 @@ fun ChatScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         TextButton(onClick = { replyTo = msg; editing = null; input = ""; menuFor = null }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.Edit, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Ответить", color = Color.White)
+                            Icon(Icons.Default.Edit, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Ответить", color = MaterialTheme.colorScheme.onSurface)
                         }
                         TextButton(onClick = { forwardFor = msg; menuFor = null }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.Share, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Переслать", color = Color.White)
+                            Icon(Icons.Default.Share, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Переслать", color = MaterialTheme.colorScheme.onSurface)
                         }
                         TextButton(onClick = { onPin(msg); menuFor = null }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.PushPin, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Закрепить", color = Color.White)
+                            Icon(Icons.Default.PushPin, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Закрепить", color = MaterialTheme.colorScheme.onSurface)
                         }
                         if (msg.text.isNotBlank()) {
                             TextButton(onClick = { clipboard.setText(AnnotatedString(msg.text)); menuFor = null }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.ContentCopy, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Копировать текст", color = Color.White)
+                                Icon(Icons.Default.ContentCopy, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Копировать текст", color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                         TextButton(
@@ -532,11 +561,11 @@ fun ChatScreen(
                         ) {
                             Icon(Icons.Default.Star, null, tint = AppColors.Accent)
                             Spacer(Modifier.width(8.dp))
-                            Text("В избранное", color = Color.White)
+                            Text("В избранное", color = MaterialTheme.colorScheme.onSurface)
                         }
                         if (isMine) {
                             TextButton(onClick = { editing = msg; input = msg.text; replyTo = null; menuFor = null }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.Edit, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Редактировать", color = Color.White)
+                                Icon(Icons.Default.Edit, null, tint = AppColors.Accent); Spacer(Modifier.width(8.dp)); Text("Редактировать", color = MaterialTheme.colorScheme.onSurface)
                             }
                             TextButton(onClick = { onDelete(msg.id); menuFor = null }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Default.Delete, null, tint = AppColors.Danger); Spacer(Modifier.width(8.dp)); Text("Удалить", color = AppColors.Danger)
@@ -554,7 +583,7 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { forwardFor = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Переслать в...", color = Color.White) },
+            title = { Text("Переслать в...", color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 300.dp)) {
                     items(allChats, key = { it.chatId }) { target ->
@@ -562,7 +591,7 @@ fun ChatScreen(
                             Row(Modifier.fillMaxWidth().clickable { onForward(msg, target); forwardFor = null }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Avatar(target.displayName, target.avatarId, target.avatarBase64, 36.dp)
                                 Spacer(Modifier.width(10.dp))
-                                Text(target.displayName, color = Color.White)
+                                Text(target.displayName, color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }

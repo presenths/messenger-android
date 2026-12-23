@@ -86,7 +86,11 @@ object Strings {
         "bio" to "О себе",
         "last_seen" to "В сети",
         "created_at" to "Аккаунт с",
-        "open_settings" to "Настройки"
+        "open_settings" to "Настройки",
+        "app_title" to "VAR",
+        "welcome_back" to "Добро пожаловать обратно",
+        "create_account" to "Создать аккаунт",
+        "quick_registration" to "Быстрая регистрация"
     )
 
     private val en = mapOf(
@@ -172,7 +176,11 @@ object Strings {
         "bio" to "About",
         "last_seen" to "Last seen",
         "created_at" to "Member since",
-        "open_settings" to "Settings"
+        "open_settings" to "Settings",
+        "app_title" to "VAR",
+        "welcome_back" to "Welcome back",
+        "create_account" to "Create account",
+        "quick_registration" to "Quick registration"
     )
 
     fun get(key: String): String {

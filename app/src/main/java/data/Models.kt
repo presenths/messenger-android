@@ -24,6 +24,9 @@ data class Message(
     val imageBase64: String = "",
     val audioBase64: String = "",
     val audioDurationMs: Long = 0L,
+    val videoBase64: String = "",
+    val videoDurationMs: Long = 0L,
+    val isCircle: Boolean = false,
     val location: LocationData? = null,
     val timestamp: Long = 0L,
     val read: Boolean = false,
@@ -82,9 +85,9 @@ data class CallRecord(
     val id: String = "",
     val otherUid: String = "",
     val otherName: String = "",
-    val type: String = "voice",       // "voice" | "video"
-    val direction: String = "out",    // "out" | "in"
-    val status: String = "missed",    // "completed" | "missed" | "declined"
+    val type: String = "voice",
+    val direction: String = "out",
+    val status: String = "missed",
     val timestamp: Long = 0L
 )
 

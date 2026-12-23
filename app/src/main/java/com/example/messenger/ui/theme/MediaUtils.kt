@@ -3,6 +3,7 @@ package com.example.messenger.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -106,6 +107,18 @@ object MediaUtils {
             }
             player.start()
             player
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun extractFirstFrame(context: Context, videoFile: File): Bitmap? {
+        return try {
+            val retriever = MediaMetadataRetriever()
+            retriever.setDataSource(videoFile.absolutePath)
+            val frame = retriever.getFrameAtTime(0)
+            retriever.release()
+            frame
         } catch (e: Exception) {
             null
         }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 class ChatViewModel(
     private val repo: FirestoreRepository = FirestoreRepository()
@@ -225,6 +226,21 @@ class ChatViewModel(
         repo.setRecording(chat.chatId, myUid, false)
     }
 
+    fun sendVideoCircle(videoFile: File, durationMs: Long) {
+        val chat = currentChat ?: return
+        if (!chat.isGroup && chat.otherUid == myUid) return
+        val base64 = MediaUtils.fileToBase64(videoFile) ?: return
+        repo.sendMessage(
+            chatId = chat.chatId,
+            text = "",
+            senderName = myName,
+            participants = chat.participants,
+            videoBase64 = base64,
+            videoDurationMs = durationMs,
+            isCircle = true
+        ) { }
+    }
+
     fun sendLocation(location: LocationData) {
         val chat = currentChat ?: return
         if (!chat.isGroup && chat.otherUid == myUid) return
@@ -241,6 +257,7 @@ class ChatViewModel(
         repo.sendMessage(
             chatId = targetChatId, text = msg.text, senderName = myName, participants = participants,
             imageBase64 = msg.imageBase64, audioBase64 = msg.audioBase64, audioDurationMs = msg.audioDurationMs,
+            videoBase64 = msg.videoBase64, videoDurationMs = msg.videoDurationMs, isCircle = msg.isCircle,
             location = msg.location, forwardedFrom = msg.senderName.ifBlank { "Пользователь" }
         ) { }
     }
@@ -253,6 +270,7 @@ class ChatViewModel(
     fun pinMessage(msg: Message) {
         val chat = currentChat ?: return
         val text = when {
+            msg.videoBase64.isNotBlank() -> "⭕ Видеосообщение"
             msg.text.isNotBlank() -> msg.text
             msg.imageBase64.isNotBlank() -> "📷 Фото"
             msg.audioBase64.isNotBlank() -> "🎤 Голосовое"

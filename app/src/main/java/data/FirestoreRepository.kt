@@ -193,6 +193,9 @@ class FirestoreRepository(
         imageBase64: String = "",
         audioBase64: String = "",
         audioDurationMs: Long = 0L,
+        videoBase64: String = "",
+        videoDurationMs: Long = 0L,
+        isCircle: Boolean = false,
         location: LocationData? = null,
         forwardedFrom: String = "",
         onDone: (Boolean) -> Unit
@@ -219,6 +222,11 @@ class FirestoreRepository(
             msg["audioBase64"] = audioBase64
             msg["audioDurationMs"] = audioDurationMs
         }
+        if (videoBase64.isNotBlank()) {
+            msg["videoBase64"] = videoBase64
+            msg["videoDurationMs"] = videoDurationMs
+            msg["isCircle"] = isCircle
+        }
         if (location != null) {
             msg["location"] = mapOf("lat" to location.lat, "lng" to location.lng, "label" to location.label)
         }
@@ -244,6 +252,7 @@ class FirestoreRepository(
                 }
             }
             val lastMsg = when {
+                videoBase64.isNotBlank() -> "⭕ Видеосообщение"
                 imageBase64.isNotBlank() && text.isBlank() -> "📷 Фото"
                 audioBase64.isNotBlank() -> "🎤 Голосовое сообщение"
                 location != null -> "📍 Геолокация"
@@ -289,6 +298,7 @@ class FirestoreRepository(
                 "text", "",
                 "imageBase64", "",
                 "audioBase64", "",
+                "videoBase64", "",
                 "location", null
             )
             .addOnSuccessListener { onDone(true) }
@@ -381,6 +391,9 @@ class FirestoreRepository(
                             imageBase64 = doc.getString("imageBase64") ?: "",
                             audioBase64 = doc.getString("audioBase64") ?: "",
                             audioDurationMs = doc.getLong("audioDurationMs") ?: 0L,
+                            videoBase64 = doc.getString("videoBase64") ?: "",
+                            videoDurationMs = doc.getLong("videoDurationMs") ?: 0L,
+                            isCircle = doc.getBoolean("isCircle") ?: false,
                             location = location,
                             timestamp = doc.getLong("timestamp") ?: 0L,
                             read = doc.getBoolean("read") ?: false,

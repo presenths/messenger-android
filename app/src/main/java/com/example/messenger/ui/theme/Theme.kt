@@ -12,23 +12,23 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 object AppColors {
-    var Accent: Color = Color(0xFF00E5C3)
-    val AccentDim = Color(0xFF0D9488)
-    val BgDark = Color(0xFF070B14)
-    val SurfaceDark = Color(0xFF101826)
-    val SurfaceDark2 = Color(0xFF162033)
-    val BorderDark = Color(0xFF1F2D42)
-    val TextPrimaryDark = Color(0xFFF1F5F9)
-    val TextSecondaryDark = Color(0xFF94A3B8)
+    var Accent: Color = Color(0xFF5288C1)
+    val AccentDim = Color(0xFF3E6E9E)
+    val BgDark = Color(0xFF17212B)
+    val SurfaceDark = Color(0xFF17212B)
+    val SurfaceDark2 = Color(0xFF232E3C)
+    val BorderDark = Color(0xFF101921)
+    val TextPrimaryDark = Color(0xFFF4F7FB)
+    val TextSecondaryDark = Color(0xFF7F91A4)
     val Danger = Color(0xFFFF5C5C)
     val Warning = Color(0xFFFFB020)
 
     val accentPresets = listOf(
-        Color(0xFF00E5C3),
-        Color(0xFF8B5CF6),
-        Color(0xFF3B82F6),
-        Color(0xFFEC4899),
-        Color(0xFF10B981)
+        Color(0xFF5288C1),
+        Color(0xFF8774E1),
+        Color(0xFF64B5F6),
+        Color(0xFFE91E63),
+        Color(0xFF00BFA5)
     )
 }
 
@@ -36,10 +36,10 @@ enum class ThemeMode { SYSTEM, DARK, AMOLED, LIGHT }
 
 private val DarkColors = darkColorScheme(
     primary = AppColors.Accent,
-    onPrimary = Color(0xFF00251F),
-    primaryContainer = Color(0xFF0B3B36),
-    onPrimaryContainer = AppColors.Accent,
-    secondary = Color(0xFF7C3AED),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF2B5278),
+    onPrimaryContainer = Color(0xFFE6ECF0),
+    secondary = Color(0xFF8774E1),
     background = AppColors.BgDark,
     onBackground = AppColors.TextPrimaryDark,
     surface = AppColors.SurfaceDark,
@@ -52,43 +52,45 @@ private val DarkColors = darkColorScheme(
 
 private val AmoledColors = darkColorScheme(
     primary = AppColors.Accent,
-    onPrimary = Color(0xFF00251F),
-    primaryContainer = Color(0xFF062420),
-    onPrimaryContainer = AppColors.Accent,
-    secondary = Color(0xFF8B5CF6),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF1E3A5F),
+    onPrimaryContainer = Color(0xFFE6ECF0),
+    secondary = Color(0xFF8774E1),
     background = Color.Black,
     onBackground = Color.White,
-    surface = Color(0xFF0A0A0C),
+    surface = Color.Black,
     onSurface = Color.White,
-    surfaceVariant = Color(0xFF141418),
-    onSurfaceVariant = Color(0xFF9CA3AF),
-    outline = Color(0xFF222228),
+    surfaceVariant = Color(0xFF0F1720),
+    onSurfaceVariant = Color(0xFF8FA0B8),
+    outline = Color(0xFF1A232E),
     error = AppColors.Danger
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0D9488),
+    primary = Color(0xFF5288C1),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFCCFBF1),
-    onPrimaryContainer = Color(0xFF00332E),
-    secondary = Color(0xFF6D28D9),
-    background = Color(0xFFF1F5F9),
-    onBackground = Color(0xFF0F172A),
+    primaryContainer = Color(0xFFD6E9FF),
+    onPrimaryContainer = Color(0xFF0B2A4A),
+    secondary = Color(0xFF8774E1),
+    background = Color.White,
+    onBackground = Color(0xFF0B1220),
     surface = Color.White,
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFCBD5E1),
+    onSurface = Color(0xFF0B1220),
+    surfaceVariant = Color(0xFFF1F3F5),
+    onSurfaceVariant = Color(0xFF707579),
+    outline = Color(0xFFE3E6EA),
     error = Color(0xFFDC2626)
 )
 
 private val AppTypography = Typography(
-    headlineLarge = TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 19.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
+    titleSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
     bodyLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp),
-    bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
+    bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 19.sp),
+    bodySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp)
 )
 
@@ -107,7 +109,7 @@ fun MessengerTheme(
     }
     val colorScheme = base.copy(
         primary = accent,
-        onPrimary = Color(0xFF00251F),
+        onPrimary = Color.White,
         onPrimaryContainer = accent
     )
     val isLight = colorScheme.background.luminanceCompat() > 0.5f

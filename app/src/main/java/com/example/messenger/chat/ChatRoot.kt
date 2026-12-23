@@ -124,6 +124,7 @@ fun ChatRoot(
                         onSendVoice = { b64, dur, reply -> vm.sendVoice(b64, dur, reply) },
                         onSendLocation = { loc -> vm.sendLocation(loc) },
                         onToggleReaction = { id, emoji -> vm.toggleReaction(id, emoji) },
+                        onSendVideoCircle = { file, dur -> vm.sendVideoCircle(file, dur) },
                         onForward = { msg, target -> vm.forwardMessage(msg, target) },
                         onPin = { msg -> vm.pinMessage(msg) },
                         onUnpin = { vm.unpinMessage() },
