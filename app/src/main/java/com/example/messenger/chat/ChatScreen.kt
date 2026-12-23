@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 import com.example.messenger.data.ChatPreview
 import com.example.messenger.data.LocationData
 import com.example.messenger.data.Message
@@ -406,18 +407,44 @@ fun ChatScreen(
                                                             Text("Голосовое ${msg.audioDurationMs / 1000} сек", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
                                                         }
                                                     }
-                                                    if (msg.videoBase64.isNotBlank()) {
-                                                        val videoFile = remember(msg.videoBase64) { MediaUtils.base64ToFile(context, msg.videoBase64, "circle_${msg.id}.mp4") }
-                                                        val frame = remember(msg.videoBase64) { videoFile?.let { MediaUtils.extractFirstFrame(context, it) } }
-                                                        if (frame != null) {
-                                                            Image(
-                                                                bitmap = frame.asImageBitmap(),
-                                                                contentDescription = "Кружок",
-                                                                contentScale = ContentScale.Crop,
-                                                                modifier = Modifier.size(150.dp).clip(CircleShape).clickable { fullImage = msg.videoBase64 }
+                                                    if (msg.videoUrl.isNotBlank() || msg.videoBase64.isNotBlank()) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(150.dp)
+                                                                .clip(CircleShape)
+                                                                .clickable { fullImage = if (msg.videoUrl.isNotBlank()) msg.videoUrl else msg.videoBase64 }
+                                                        ) {
+                                                            if (msg.videoUrl.isNotBlank()) {
+                                                                AsyncImage(
+                                                                    model = msg.videoUrl,
+                                                                    contentDescription = "Кружок",
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier.fillMaxSize()
+                                                                )
+                                                            } else {
+                                                                val videoFile = remember(msg.videoBase64) { MediaUtils.base64ToFile(context, msg.videoBase64, "circle_${msg.id}.mp4") }
+                                                                val frame = remember(msg.videoBase64) { videoFile?.let { MediaUtils.extractFirstFrame(context, it) } }
+                                                                if (frame != null) {
+                                                                    Image(
+                                                                        bitmap = frame.asImageBitmap(),
+                                                                        contentDescription = "Кружок",
+                                                                        contentScale = ContentScale.Crop,
+                                                                        modifier = Modifier.fillMaxSize()
+                                                                    )
+                                                                }
+                                                            }
+                                                            Icon(
+                                                                Icons.Default.PlayArrow,
+                                                                contentDescription = "Воспроизвести",
+                                                                tint = Color.White,
+                                                                modifier = Modifier
+                                                                    .size(44.dp)
+                                                                    .align(Alignment.Center)
+                                                                    .background(Color.Black.copy(alpha = 0.4f), CircleShape)
+                                                                    .padding(8.dp)
                                                             )
-                                                            Spacer(Modifier.height(4.dp))
                                                         }
+                                                        Spacer(Modifier.height(4.dp))
                                                     }
                                                     if (msg.location != null) {
                                                         Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f), shape = RoundedCornerShape(12.dp)) {
@@ -603,10 +630,19 @@ fun ChatScreen(
     }
 
     if (fullImage != null) {
-        val bitmap = remember(fullImage) { MediaUtils.base64ToBitmap(fullImage!!) }
         Dialog(onDismissRequest = { fullImage = null }) {
             Box(Modifier.fillMaxWidth().background(Color.Black).clickable { fullImage = null }) {
-                if (bitmap != null) Image(bitmap.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
+                if (fullImage!!.startsWith("http")) {
+                    AsyncImage(
+                        model = fullImage,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    val bitmap = remember(fullImage) { MediaUtils.base64ToBitmap(fullImage!!) }
+                    if (bitmap != null) Image(bitmap.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
+                }
             }
         }
     }

@@ -1,5 +1,9 @@
 package com.example.messenger.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.messenger.data.ChatPreview
@@ -52,12 +57,19 @@ fun ProfileTabScreen(
     onClearCache: () -> Unit,
     onResetSettings: () -> Unit,
     onOpenSettings: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onUploadAvatar: (ByteArray, (String?) -> Unit) -> Unit,
+    onUpdateProfile: (String, String, String, (Boolean) -> Unit) -> Unit
 ) {
     var subScreen by remember { mutableStateOf<String?>(null) }
 
     when (subScreen) {
-        "my_profile" -> MyProfileDetails(user = user, onBack = { subScreen = null })
+        "my_profile" -> MyProfileDetails(
+            user = user,
+            onUploadAvatar = onUploadAvatar,
+            onUpdateProfile = onUpdateProfile,
+            onBack = { subScreen = null }
+        )
         "favorites" -> FavoritesScreen(onBack = { subScreen = null })
         "recent" -> RecentCallsScreen(onBack = { subScreen = null })
         "devices" -> DevicesScreen(onBack = { subScreen = null })
@@ -158,7 +170,42 @@ private fun MenuItem(icon: ImageVector, title: String, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MyProfileDetails(user: User?, onBack: () -> Unit) {
+private fun MyProfileDetails(
+    user: User?,
+    onUploadAvatar: (ByteArray, (String?) -> Unit) -> Unit,
+    onUpdateProfile: (String, String, String, (Boolean) -> Unit) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var avatarUrl by remember(user) { mutableStateOf(user?.avatarBase64 ?: "") }
+    var name by remember(user) { mutableStateOf(user?.name ?: "") }
+    var bio by remember(user) { mutableStateOf(user?.bio ?: "") }
+    var savedMsg by remember { mutableStateOf<String?>(null) }
+    var uploading by remember { mutableStateOf(false) }
+
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) {
+            uploading = true
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null) {
+                onUploadAvatar(bytes) { url ->
+                    uploading = false
+                    if (url != null) {
+                        avatarUrl = url
+                        onUpdateProfile(name, bio, url) { ok ->
+                            savedMsg = if (ok) "Аватар обновлён" else "Ошибка сохранения"
+                        }
+                    } else {
+                        savedMsg = "Ошибка загрузки"
+                    }
+                }
+            } else {
+                uploading = false
+                savedMsg = "Не удалось прочитать файл"
+            }
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
@@ -169,20 +216,81 @@ private fun MyProfileDetails(user: User?, onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(user?.name ?: "?", user?.uid ?: "", user?.avatarBase64 ?: "", 110.dp)
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box {
+                Avatar(name.ifBlank { "?" }, user?.uid ?: "", avatarUrl, 110.dp)
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = AppColors.Accent,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(34.dp)
+                        .clickable(enabled = !uploading) {
+                            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (uploading) {
+                            CircularProgressIndicator(Modifier.size(18.dp), color = Color(0xFF00251F), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.CameraAlt, null, tint = Color(0xFF00251F), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
-            Text(user?.name ?: "Без имени", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
+            Text(name.ifBlank { "Без имени" }, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
             Text(user?.email ?: "", color = AppColors.TextSecondaryDark)
             Spacer(Modifier.height(16.dp))
+
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp)) {
                     InfoRow(Strings.get("uid"), user?.uid ?: "—")
                     InfoRow(Strings.get("email"), user?.email ?: "—")
-                    InfoRow(Strings.get("name"), user?.name ?: "—")
-                    InfoRow(Strings.get("bio"), user?.bio?.ifBlank { "—" } ?: "—")
+                    InfoRow(Strings.get("name"), name.ifBlank { "—" })
+                    InfoRow(Strings.get("bio"), bio.ifBlank { "—" })
                     InfoRow(Strings.get("last_seen"), formatLastSeen(user?.lastSeen ?: 0L))
                     InfoRow(Strings.get("created_at"), formatDate(user?.createdAt ?: 0L))
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Редактировать", color = AppColors.TextSecondaryDark, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it; savedMsg = null },
+                        label = { Text("Имя") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = bio, onValueChange = { bio = it; savedMsg = null },
+                        label = { Text("О себе") }, maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            onUpdateProfile(name, bio, avatarUrl) { ok ->
+                                savedMsg = if (ok) "Сохранено" else "Ошибка"
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent, contentColor = Color(0xFF00251F)),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                    if (savedMsg != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(savedMsg!!, color = AppColors.Accent, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -197,33 +305,19 @@ private fun InfoRow(label: String, value: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StubScreen(title: String, subtitle: String, onBack: () -> Unit) {
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = MaterialTheme.colorScheme.onBackground) } },
-                title = { Text(title, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            )
-        }
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(subtitle, color = AppColors.TextSecondaryDark)
-        }
-    }
-}
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+    focusedBorderColor = AppColors.Accent, unfocusedBorderColor = Color(0xFF2A3A52),
+    focusedLabelColor = AppColors.Accent, unfocusedLabelColor = AppColors.TextSecondaryDark,
+    cursorColor = AppColors.Accent
+)
 
 private fun formatLastSeen(ts: Long): String {
     if (ts == 0L) return "—"
     val diff = System.currentTimeMillis() - ts
     return when {
         diff < 60_000L -> "в сети"
-        diff < 3_600_000L -> "${diff / 60_000} мин назад"
         diff < 3_600_000L -> "${diff / 60_000} мин назад"
         diff < 86_400_000L -> "${diff / 3_600_000} ч назад"
         else -> "${diff / 86_400_000L} дн назад"

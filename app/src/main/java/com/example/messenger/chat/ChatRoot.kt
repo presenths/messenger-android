@@ -47,7 +47,6 @@ fun ChatRoot(
     onSignOut: () -> Unit
 ) {
     val myUid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
-    // Ключевое: ключ по uid — у каждого аккаунта свой ChatViewModel
     val vm: ChatViewModel = viewModel(key = "chat_$myUid")
 
     val chats by vm.chats.collectAsState()
@@ -98,6 +97,7 @@ fun ChatRoot(
             showProfile -> ProfileScreen(
                 user = myUser,
                 onSave = { name, bio, avatar, cb -> vm.updateProfile(name, bio, avatar, cb) },
+                onUploadAvatar = { bytes, cb -> vm.uploadAvatar(bytes, cb) },
                 onOpenSettings = { showSettings = true },
                 onBack = { showProfile = false },
                 onSignOut = onSignOut
@@ -273,7 +273,9 @@ fun ChatRoot(
                                 onClearCache = { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } },
                                 onResetSettings = onResetSettings,
                                 onOpenSettings = { showSettings = true },
-                                onSignOut = onSignOut
+                                onSignOut = onSignOut,
+                                onUploadAvatar = { bytes, cb -> vm.uploadAvatar(bytes, cb) },
+                                onUpdateProfile = { name, bio, avatar, cb -> vm.updateProfile(name, bio, avatar, cb) }
                             )
                         }
                     }

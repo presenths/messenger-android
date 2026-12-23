@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.example.messenger.data.User
 import com.example.messenger.ui.Avatar
 import com.example.messenger.ui.GlassCard
-import com.example.messenger.ui.MediaUtils
 import com.example.messenger.ui.theme.AppColors
 import java.text.SimpleDateFormat
 import java.util.*
@@ -36,6 +35,7 @@ import java.util.*
 fun ProfileScreen(
     user: User?,
     onSave: (String, String, String, (Boolean) -> Unit) -> Unit,
+    onUploadAvatar: (ByteArray, (String?) -> Unit) -> Unit,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
     onSignOut: () -> Unit
@@ -43,12 +43,17 @@ fun ProfileScreen(
     val context = LocalContext.current
     var name by remember(user) { mutableStateOf(user?.name ?: "") }
     var bio by remember(user) { mutableStateOf(user?.bio ?: "") }
-    var avatarBase64 by remember(user) { mutableStateOf(user?.avatarBase64 ?: "") }
+    var avatarUrl by remember(user) { mutableStateOf(user?.avatarBase64 ?: "") }
     var savedMsg by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) MediaUtils.uriToAvatarBase64(context, uri)?.let { avatarBase64 = it }
+        if (uri != null) {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null) {
+                onUploadAvatar(bytes) { url -> if (url != null) avatarUrl = url }
+            }
+        }
     }
 
     Scaffold(
@@ -69,7 +74,7 @@ fun ProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box {
-                Avatar(name.ifBlank { "?" }, user?.uid ?: name, avatarBase64, 110.dp)
+                Avatar(name.ifBlank { "?" }, user?.uid ?: name, avatarUrl, 110.dp)
                 Surface(
                     shape = RoundedCornerShape(50), color = AppColors.Accent,
                     modifier = Modifier.align(Alignment.BottomEnd).size(34.dp).clickable {
@@ -92,7 +97,6 @@ fun ProfileScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // Статистика
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCard(Modifier.weight(1f), title = "UID", value = (user?.uid ?: "").take(8) + "…", icon = Icons.Default.Badge)
                 StatCard(Modifier.weight(1f), title = "В сети", value = lastSeenText(user?.lastSeen ?: 0L), icon = Icons.Default.AccessTime)
@@ -131,7 +135,7 @@ fun ProfileScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = { onSave(name, bio, avatarBase64) { ok -> savedMsg = if (ok) "Сохранено" else "Ошибка" } },
+                        onClick = { onSave(name, bio, avatarUrl) { ok -> savedMsg = if (ok) "Сохранено" else "Ошибка" } },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent, contentColor = Color(0xFF00251F)),
                         modifier = Modifier.fillMaxWidth().height(48.dp)

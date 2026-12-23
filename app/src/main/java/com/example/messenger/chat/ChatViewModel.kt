@@ -13,6 +13,7 @@ import com.example.messenger.data.Story
 import com.example.messenger.data.User
 import com.example.messenger.ui.MediaUtils
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +47,7 @@ class ChatViewModel(
 
     private var chatsRaw: List<ChatPreview> = emptyList()
     private var currentChat: ChatPreview? = null
+    private var messagesJob: Job? = null
     private var myName: String = ""
     private var energySaving: Boolean = false
     val myUid: String = FirebaseAuth.getInstance().currentUser?.uid ?: ""
@@ -116,7 +118,8 @@ class ChatViewModel(
         val participants = if (chat.isGroup) chat.participants else listOf(myUid, chat.otherUid).distinct()
         currentChat = chat.copy(chatId = chatId, participants = participants)
 
-        viewModelScope.launch {
+        messagesJob?.cancel()
+        messagesJob = viewModelScope.launch {
             repo.getMessagesFlow(chatId).collect { list ->
                 _messages.value = list.filter { it.timestamp >= chat.clearedAt }
             }
@@ -154,6 +157,8 @@ class ChatViewModel(
     }
 
     fun closeChat() {
+        messagesJob?.cancel()
+        messagesJob = null
         currentChat = null
         _messages.value = emptyList()
     }
@@ -229,16 +234,18 @@ class ChatViewModel(
     fun sendVideoCircle(videoFile: File, durationMs: Long) {
         val chat = currentChat ?: return
         if (!chat.isGroup && chat.otherUid == myUid) return
-        val base64 = MediaUtils.fileToBase64(videoFile) ?: return
-        repo.sendMessage(
-            chatId = chat.chatId,
-            text = "",
-            senderName = myName,
-            participants = chat.participants,
-            videoBase64 = base64,
-            videoDurationMs = durationMs,
-            isCircle = true
-        ) { }
+        repo.uploadVideoCircle(chat.chatId, videoFile) { url ->
+            if (url == null) return@uploadVideoCircle
+            repo.sendMessage(
+                chatId = chat.chatId,
+                text = "",
+                senderName = myName,
+                participants = chat.participants,
+                videoUrl = url,
+                videoDurationMs = durationMs,
+                isCircle = true
+            ) { }
+        }
     }
 
     fun sendLocation(location: LocationData) {
@@ -257,7 +264,7 @@ class ChatViewModel(
         repo.sendMessage(
             chatId = targetChatId, text = msg.text, senderName = myName, participants = participants,
             imageBase64 = msg.imageBase64, audioBase64 = msg.audioBase64, audioDurationMs = msg.audioDurationMs,
-            videoBase64 = msg.videoBase64, videoDurationMs = msg.videoDurationMs, isCircle = msg.isCircle,
+            videoUrl = msg.videoUrl, videoDurationMs = msg.videoDurationMs, isCircle = msg.isCircle,
             location = msg.location, forwardedFrom = msg.senderName.ifBlank { "Пользователь" }
         ) { }
     }
@@ -270,7 +277,7 @@ class ChatViewModel(
     fun pinMessage(msg: Message) {
         val chat = currentChat ?: return
         val text = when {
-            msg.videoBase64.isNotBlank() -> "⭕ Видеосообщение"
+            msg.videoUrl.isNotBlank() || msg.videoBase64.isNotBlank() -> "⭕ Видеосообщение"
             msg.text.isNotBlank() -> msg.text
             msg.imageBase64.isNotBlank() -> "📷 Фото"
             msg.audioBase64.isNotBlank() -> "🎤 Голосовое"
@@ -310,11 +317,15 @@ class ChatViewModel(
         repo.setRecording(chat.chatId, myUid, recording)
     }
 
-    fun updateProfile(name: String, bio: String, avatarBase64: String, onDone: (Boolean) -> Unit) {
-        repo.updateProfile(myUid, name.trim(), bio.trim(), avatarBase64) { ok ->
+    fun updateProfile(name: String, bio: String, avatarUrl: String, onDone: (Boolean) -> Unit) {
+        repo.updateProfile(myUid, name.trim(), bio.trim(), avatarUrl) { ok ->
             if (ok && name.isNotBlank()) myName = name.trim()
             onDone(ok)
         }
+    }
+
+    fun uploadAvatar(bytes: ByteArray, onDone: (String?) -> Unit) {
+        repo.uploadAvatar(myUid, bytes) { url -> onDone(url) }
     }
 
     fun addStory(context: Context, uri: Uri, caption: String, onDone: (Boolean) -> Unit) {

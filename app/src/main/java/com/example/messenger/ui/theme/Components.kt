@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlin.math.abs
 
 private val gradients = listOf(
@@ -49,26 +50,36 @@ fun Avatar(
     isOnline: Boolean = false
 ) {
     Box(modifier = Modifier.size(size)) {
-        val bitmap = remember(avatarBase64) { MediaUtils.base64ToBitmap(avatarBase64) }
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
+        val isUrl = avatarBase64.startsWith("http")
+        if (isUrl) {
+            AsyncImage(
+                model = avatarBase64,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(CircleShape)
             )
         } else {
-            val brush = Brush.linearGradient(colors = gradientForId(id))
-            Box(
-                modifier = Modifier.fillMaxSize().clip(CircleShape).background(brush),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = name.firstOrNull()?.uppercase() ?: "?",
-                    color = Color.White,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = (size.value * 0.44f).sp
+            val bitmap = remember(avatarBase64) { MediaUtils.base64ToBitmap(avatarBase64) }
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape)
                 )
+            } else {
+                val brush = Brush.linearGradient(colors = gradientForId(id))
+                Box(
+                    modifier = Modifier.fillMaxSize().clip(CircleShape).background(brush),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = name.firstOrNull()?.uppercase() ?: "?",
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = (size.value * 0.44f).sp
+                    )
+                }
             }
         }
         if (showOnline) {

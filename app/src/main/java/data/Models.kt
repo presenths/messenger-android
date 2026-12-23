@@ -25,6 +25,7 @@ data class Message(
     val audioBase64: String = "",
     val audioDurationMs: Long = 0L,
     val videoBase64: String = "",
+    val videoUrl: String = "",
     val videoDurationMs: Long = 0L,
     val isCircle: Boolean = false,
     val location: LocationData? = null,

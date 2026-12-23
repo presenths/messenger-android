@@ -1,18 +1,23 @@
 package com.example.messenger.data
 
+import android.net.Uri
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import java.io.File
 
 class FirestoreRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
+
+    private val storage = FirebaseStorage.getInstance()
 
     fun saveUser(uid: String, name: String, email: String, onDone: (Boolean) -> Unit) {
         val data = mapOf(
@@ -29,12 +34,34 @@ class FirestoreRepository(
             .addOnFailureListener { onDone(false) }
     }
 
-    fun updateProfile(uid: String, name: String, bio: String, avatarBase64: String, onDone: (Boolean) -> Unit) {
+    fun updateProfile(uid: String, name: String, bio: String, avatarUrl: String, onDone: (Boolean) -> Unit) {
         val updates = mutableMapOf<String, Any>("name" to name, "bio" to bio)
-        if (avatarBase64.isNotBlank()) updates["avatarBase64"] = avatarBase64
+        if (avatarUrl.isNotBlank()) updates["avatarBase64"] = avatarUrl
         firestore.collection("users").document(uid).update(updates)
             .addOnSuccessListener { onDone(true) }
             .addOnFailureListener { onDone(false) }
+    }
+
+    fun uploadAvatar(uid: String, imageBytes: ByteArray, onDone: (String?) -> Unit) {
+        val ref = storage.reference.child("avatars/$uid.jpg")
+        ref.putBytes(imageBytes)
+            .continueWithTask { task ->
+                if (!task.isSuccessful) throw task.exception!!
+                ref.downloadUrl
+            }
+            .addOnSuccessListener { uri -> onDone(uri.toString()) }
+            .addOnFailureListener { onDone(null) }
+    }
+
+    fun uploadVideoCircle(chatId: String, videoFile: File, onDone: (String?) -> Unit) {
+        val ref = storage.reference.child("chats/$chatId/circles/${System.currentTimeMillis()}.mp4")
+        ref.putFile(Uri.fromFile(videoFile))
+            .continueWithTask { task ->
+                if (!task.isSuccessful) throw task.exception!!
+                ref.downloadUrl
+            }
+            .addOnSuccessListener { uri -> onDone(uri.toString()) }
+            .addOnFailureListener { onDone(null) }
     }
 
     fun updateLastSeen(uid: String) {
@@ -193,7 +220,7 @@ class FirestoreRepository(
         imageBase64: String = "",
         audioBase64: String = "",
         audioDurationMs: Long = 0L,
-        videoBase64: String = "",
+        videoUrl: String = "",
         videoDurationMs: Long = 0L,
         isCircle: Boolean = false,
         location: LocationData? = null,
@@ -222,8 +249,8 @@ class FirestoreRepository(
             msg["audioBase64"] = audioBase64
             msg["audioDurationMs"] = audioDurationMs
         }
-        if (videoBase64.isNotBlank()) {
-            msg["videoBase64"] = videoBase64
+        if (videoUrl.isNotBlank()) {
+            msg["videoUrl"] = videoUrl
             msg["videoDurationMs"] = videoDurationMs
             msg["isCircle"] = isCircle
         }
@@ -252,7 +279,7 @@ class FirestoreRepository(
                 }
             }
             val lastMsg = when {
-                videoBase64.isNotBlank() -> "⭕ Видеосообщение"
+                videoUrl.isNotBlank() -> "⭕ Видеосообщение"
                 imageBase64.isNotBlank() && text.isBlank() -> "📷 Фото"
                 audioBase64.isNotBlank() -> "🎤 Голосовое сообщение"
                 location != null -> "📍 Геолокация"
@@ -299,6 +326,7 @@ class FirestoreRepository(
                 "imageBase64", "",
                 "audioBase64", "",
                 "videoBase64", "",
+                "videoUrl", "",
                 "location", null
             )
             .addOnSuccessListener { onDone(true) }
@@ -392,6 +420,7 @@ class FirestoreRepository(
                             audioBase64 = doc.getString("audioBase64") ?: "",
                             audioDurationMs = doc.getLong("audioDurationMs") ?: 0L,
                             videoBase64 = doc.getString("videoBase64") ?: "",
+                            videoUrl = doc.getString("videoUrl") ?: "",
                             videoDurationMs = doc.getLong("videoDurationMs") ?: 0L,
                             isCircle = doc.getBoolean("isCircle") ?: false,
                             location = location,
