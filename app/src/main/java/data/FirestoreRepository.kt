@@ -1,23 +1,103 @@
 package com.example.messenger.data
 
 import android.net.Uri
+import android.util.Base64
+import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
-import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 class FirestoreRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
 
-    private val storage = FirebaseStorage.getInstance()
+    private val httpClient = OkHttpClient()
+
+
+    private val imgbbApiKey = "c2585374d85ab53ec480444ed0d5c863"
+
+    private fun uploadToImgbb(bytes: ByteArray, fileName: String, onDone: (String?) -> Unit) {
+        if (imgbbApiKey.isBlank()) {
+            Log.e("ImgBB", "API key is not set")
+            onDone(null)
+            return
+        }
+        if (bytes.isEmpty()) {
+            Log.e("ImgBB", "Empty image bytes")
+            onDone(null)
+            return
+        }
+
+        // ImgBB принимает Base64 в поле image, ключ — в URL
+        val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        val requestBody = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("image", base64)
+            .addFormDataPart("name", fileName)
+            .build()
+
+        val request = Request.Builder()
+            .url("https://api.imgbb.com/1/upload?key=$imgbbApiKey")
+            .post(requestBody)
+            .build()
+
+        httpClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                Log.e("ImgBB", "Network error: ${e.message}")
+                onDone(null)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    val body = it.body?.string() ?: ""
+                    Log.d("ImgBB", "Response code=${it.code}, body=$body")
+                    if (!it.isSuccessful) {
+                        onDone(null)
+                        return
+                    }
+                    try {
+                        val json = JSONObject(body)
+                        val data = json.optJSONObject("data")
+                        val url = data?.optString("url", "") ?: ""
+                        onDone(url.ifBlank { null })
+                    } catch (e: Exception) {
+                        Log.e("ImgBB", "Parse error: ${e.message}")
+                        onDone(null)
+                    }
+                }
+            }
+        })
+    }
+
+    fun uploadAvatar(uid: String, imageBytes: ByteArray, onDone: (String?) -> Unit) {
+        uploadToImgbb(imageBytes, "avatar_$uid.jpg", onDone)
+    }
+
+    fun uploadVideoCircle(chatId: String, videoFile: File, onDone: (String?) -> Unit) {
+        val bytes = try { videoFile.readBytes() } catch (_: Exception) { null }
+        if (bytes == null) {
+            onDone(null)
+            return
+        }
+        uploadToImgbb(bytes, "circle_${chatId}_${System.currentTimeMillis()}.mp4", onDone)
+    }
 
     fun saveUser(uid: String, name: String, email: String, onDone: (Boolean) -> Unit) {
         val data = mapOf(
@@ -40,28 +120,6 @@ class FirestoreRepository(
         firestore.collection("users").document(uid).update(updates)
             .addOnSuccessListener { onDone(true) }
             .addOnFailureListener { onDone(false) }
-    }
-
-    fun uploadAvatar(uid: String, imageBytes: ByteArray, onDone: (String?) -> Unit) {
-        val ref = storage.reference.child("avatars/$uid.jpg")
-        ref.putBytes(imageBytes)
-            .continueWithTask { task ->
-                if (!task.isSuccessful) throw task.exception!!
-                ref.downloadUrl
-            }
-            .addOnSuccessListener { uri -> onDone(uri.toString()) }
-            .addOnFailureListener { onDone(null) }
-    }
-
-    fun uploadVideoCircle(chatId: String, videoFile: File, onDone: (String?) -> Unit) {
-        val ref = storage.reference.child("chats/$chatId/circles/${System.currentTimeMillis()}.mp4")
-        ref.putFile(Uri.fromFile(videoFile))
-            .continueWithTask { task ->
-                if (!task.isSuccessful) throw task.exception!!
-                ref.downloadUrl
-            }
-            .addOnSuccessListener { uri -> onDone(uri.toString()) }
-            .addOnFailureListener { onDone(null) }
     }
 
     fun updateLastSeen(uid: String) {

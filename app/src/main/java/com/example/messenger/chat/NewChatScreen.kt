@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.messenger.data.Contact
 import com.example.messenger.data.User
 import com.example.messenger.ui.Avatar
 import com.example.messenger.ui.GlassCard
@@ -22,6 +23,7 @@ import com.example.messenger.ui.theme.AppColors
 @Composable
 fun NewChatScreen(
     users: List<User>,
+    contacts: List<Contact>,
     onUserClick: (User) -> Unit,
     onCreateGroup: (String, List<String>) -> Unit,
     onBack: () -> Unit
@@ -31,7 +33,15 @@ fun NewChatScreen(
     var groupName by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
 
-    val filtered = users.filter { it.name.contains(query, true) || it.email.contains(query, true) }
+    // Только пользователи из контактов
+    val contactUids = remember(contacts) { contacts.map { it.uid }.toSet() }
+    val contactUsers = remember(users, contactUids) {
+        users.filter { it.uid in contactUids }
+    }
+
+    val filtered = contactUsers.filter {
+        it.name.contains(query, true) || it.email.contains(query, true)
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -53,7 +63,7 @@ fun NewChatScreen(
         Column(Modifier.padding(padding).fillMaxSize()) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                placeholder = { Text("Поиск пользователей...", color = AppColors.TextSecondaryDark) },
+                placeholder = { Text("Поиск по контактам...", color = AppColors.TextSecondaryDark) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -62,12 +72,26 @@ fun NewChatScreen(
                     cursorColor = AppColors.Accent
                 )
             )
-            if (filtered.isEmpty()) {
+            if (contactUsers.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("👥", style = MaterialTheme.typography.displayMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Нет контактов", color = AppColors.TextSecondaryDark)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Добавьте контакты во вкладке «Контакты»", color = AppColors.TextSecondaryDark, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            } else if (filtered.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Пользователи не найдены", color = AppColors.TextSecondaryDark)
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     items(filtered, key = { it.uid }) { user ->
                         val checked = user.uid in selected
                         GlassCard(

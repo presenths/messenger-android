@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -68,10 +69,17 @@ class ChatViewModel(
                 refreshCounts()
             }
         }
+        // Истории: показываем только свои и контактов
         viewModelScope.launch {
-            repo.getStoriesFlow().collect { list ->
-                _stories.value = list
-                _totalStories.value = list.size
+            combine(
+                repo.getStoriesFlow(),
+                repo.getContactsFlow(myUid)
+            ) { stories, contacts ->
+                val allowed = contacts.map { it.uid }.toSet() + myUid
+                stories.filter { it.authorUid in allowed }
+            }.collect { filtered ->
+                _stories.value = filtered
+                _totalStories.value = filtered.size
             }
         }
         viewModelScope.launch {

@@ -139,6 +139,7 @@ fun ChatRoot(
             }
             showNewChat -> NewChatScreen(
                 users = users.filter { it.uid != myUid },
+                contacts = contacts,
                 onUserClick = { user ->
                     val preview = ChatPreview(
                         otherUid = user.uid, otherName = user.name,
